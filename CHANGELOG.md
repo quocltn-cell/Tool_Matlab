@@ -2,6 +2,13 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.6.2] - 2026-11-30
+
+### Changed
+- Restore a single Test Manager `run(tc)` for all selected iterations with results shown after completion.
+- Restore one combined Gen Report file for all selected testcase results.
+- Keep existing Run Log formatting and application monitoring.
+
 ## [1.6.1] - 2026-11-30
 
 ### Fixed

@@ -1,0 +1,19 @@
+"""Ensure one Test Manager run for all selected iterations and one report."""
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+s = (root / 'BusHarnessApp.m').read_text()
+run = s.split('function runSelectedTests(~, ~)',1)[1].split('function renderRunLog()',1)[0]
+report = s.split('function generateReport(~, ~)',1)[1].split('function iterationOutcomeText(',1)[0]
+assert run.count('result = run(tc);') == 1
+assert 'enableIterations(iterations, ismember(iterationNames, selected));' in run
+assert "runActiveLabel.Text = 'Testcase Running: All selected';" in run
+assert "runActiveLabel.Text = 'Testcase Running: Completed';" in run
+assert 'appendTestLog(iterationLabel + ": " + iterationStatus);' in run
+assert 'caseResultSet = run(tc)' not in run
+assert 'reportRuns' not in run
+assert 'reportResult = latestReportResult;' in run
+assert 'sltest.testmanager.report(reportResult, filePath' in report
+assert 'reportItems' not in report and 'targetPaths' not in report
+assert 'richRunLog.HTMLSource' in s
+assert (root / 'VERSION').read_text().strip() == '1.6.2'
+print('PASS: batch run with one combined report, rich log retained')

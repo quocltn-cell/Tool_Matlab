@@ -8,7 +8,7 @@ assert "runActiveLabel = uilabel(testLogLayout" in src
 assert "richRunLog = uihtml(testLogLayout" in src
 assert "runActiveLabel.Text = 'Testcase Running: ' + activeScenario;" in src
 assert "enableIterations(iterations, iterationNames == activeScenario);" in src
-assert src.index("runActiveLabel.Text = 'Testcase Running: ' + activeScenario;") < src.index("caseResultSet = run(tc);") < src.index("appendTestLog(iterationLabel + ': ' + iterationStatus);")
+assert src.index("runActiveLabel.Text = 'Testcase Running: ' + activeScenario;") < src.index("caseResultSet = run(tc);") < src.index("appendTestLog(iterationLabel + ": " + iterationStatus);")
 assert "appendTestLog(activeScenario + ': Failed');" in src
 assert "runActiveLabel.Text = 'Testcase Running: Completed';" in src
 assert "font-weight:700;color:" in src

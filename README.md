@@ -1,4 +1,12 @@
-# Simulink Testing v1.6.1
+# Simulink Testing v1.6.2
+
+## v1.6.2 — Restore batch Run Test and single combined report
+
+- **PATCH:** Revert per-case Test Manager execution to one `run(tc)` for all ticked iterations. PASS/FAIL results appear together after Test Manager finishes, as requested.
+- Restore one `ResultSet` and one **Gen Report** for all selected testcases, not separate report files.
+- Preserve bold outcome lines in the same scrollable Run Log, Fast Restart configuration, Elapsed clock, progress footer, debug Open Harness, and model hierarchy diagnostics.
+- Display `Testcase Running: All selected` while the batch runs and `Completed` afterward. The progress bar does not invent intermediate percentages while the synchronous run executes.
+- Runtime validation still requires MATLAB/Simulink.
 
 ## v1.6.1 — Fix incompatible-size error in Fast Restart log
 

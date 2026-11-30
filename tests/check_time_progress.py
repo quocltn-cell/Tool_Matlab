@@ -14,8 +14,8 @@ for key in ('beginProgress','stepProgress','finishProgress'):
 for name in ("'Reload Testcase'", "'Run Test'", "'Build Test'", "'Gen Report'"):
     assert name in s
 assert "beginProgress(operation,'Validating project and testcase selection')" in s
-assert "stepProgress(40 + 35*(caseIndex-1)/totalCount" in s
-assert "stepProgress(40 + 35*caseIndex/totalCount" in s
+assert "stepProgress(40,'Running Test Manager (duration not measurable by API)')" in s
+assert "stepProgress(75,'Test Manager finished; processing results')" in s
 assert "finishProgress(false,'Run Test failed')" in s
 assert "finishProgress(true,'Run Test finished')" in s
 assert "finishProgress(false,'Report export failed')" in s

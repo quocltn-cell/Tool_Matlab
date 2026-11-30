@@ -1423,14 +1423,30 @@ renderRunLog();
                 wasEnabled(k) = logical(iterations(k).Enabled);
             end
             restore = onCleanup(@() enableIterations(iterations, wasEnabled)); %#ok<NASGU>
-            % TestCase.run returns iteration results only when it finishes.
-            % Run one enabled iteration at a time for live per-case outcomes.
-            % Fast Restart compile reuse between separate runs is not guaranteed.
+            % One Test Manager run contains all selected iterations.
+            % Keep Fast Restart managed by Test Manager for the group.
+            enableIterations(iterations, ismember(iterationNames, selected));
+            % Keep one progress row and update it as iteration results arrive.
+            % run(tc) is synchronous: actual simulation completes before MATLAB
+            % can report individual iteration outcomes through this UI.
             totalCount = numel(selected);
-            ordered = iterationNames(ismember(iterationNames,selected));
-            if logical(fastRestart.Value) && totalCount > 1
-                appendTestLog(['Live results: one iteration per Test Manager run; ' ...
-                    'Fast Restart compile reuse is not guaranteed.']);
+            appendTestLog("Running: 0/" + string(totalCount));
+            runActiveLabel.Text = 'Testcase Running: All selected';
+            progressRow = numel(testMessages.Value);
+            drawnow;
+            setRunStatus('Running');
+            stepProgress(40,'Running Test Manager (duration not measurable by API)');
+            startRunMonitor(harness);
+            % TestCase.run is synchronous. Timer callbacks can be delayed
+            % while MATLAB is busy; the final elapsed time is authoritative.
+            result = run(tc);
+            stepProgress(75,'Test Manager finished; processing results');
+            stopRunMonitor();
+            runActiveLabel.Text = 'Testcase Running: Completed';
+            setRunStatus('Processing results');
+            latestReportResult = result;
+            if isa(result, 'sltest.testmanager.ResultSet')
+                result = getTestCaseResults(result);
             end
             passedCount = 0;
             failedCount = 0;
@@ -1438,40 +1454,16 @@ renderRunLog();
             disabledCount = 0;
             unknownCount = 0;
             processedCount = 0;
-            result = [];
-            reportRuns = {};
-            startRunMonitor(harness);
-            for caseIndex = 1:totalCount
-                activeScenario = ordered(caseIndex);
-                enableIterations(iterations, iterationNames == activeScenario);
-                runActiveLabel.Text = 'Testcase Running: ' + activeScenario;
-                setRunStatus('Running');
-                stepProgress(40 + 35*(caseIndex-1)/totalCount, ...
-                    'Executing testcase ' + activeScenario);
-                drawnow;
-                try
-                    caseResultSet = run(tc);
-                    reportRuns{end+1} = caseResultSet; %#ok<AGROW>
-                    caseResults = caseResultSet;
-                    if isa(caseResultSet,'sltest.testmanager.ResultSet')
-                        caseResults = getTestCaseResults(caseResultSet);
+            for k = 1:numel(result)
+                details = getIterationResults(result(k));
+                for j = 1:numel(details)
+                    % TestIterationResult.Name is supported across releases.
+                    iterationLabel = string(details(j).Name);
+                    if strlength(strtrim(iterationLabel)) == 0
+                        iterationLabel = "Iteration " + string(j);
                     end
-                    if isempty(result)
-                        result = caseResults(:);
-                    else
-                        result = [result(:);caseResults(:)]; %#ok<AGROW>
-                    end
-                    foundCurrent = false;
-                    for k = 1:numel(caseResults)
-                        details = getIterationResults(caseResults(k));
-                        for j = 1:numel(details)
-                            iterationLabel = string(details(j).Name);
-                            if iterationLabel ~= activeScenario || foundCurrent
-                                continue
-                            end
-                            foundCurrent = true;
-                            iterationStatus = iterationOutcomeText(details(j).Outcome);
-                            appendTestLog(iterationLabel + ': ' + iterationStatus);
+                    iterationStatus = iterationOutcomeText(details(j).Outcome);
+                    appendTestLog(iterationLabel + ": " + iterationStatus);
                     % Per-iteration duration is provided by Test Manager;
                     % do not divide the total run duration between cases.
                     try
@@ -1518,26 +1510,14 @@ renderRunLog();
                             % Optional diagnostic property varies by release.
                         end
                     end
-                        end
-                    end
-                    if ~foundCurrent
-                        incompleteCount = incompleteCount + 1;
-                        appendTestLog(activeScenario + ': Incomplete');
-                        appendTestLog('  Warning: no matching iteration result.');
-                    end
-                catch caseFailure
-                    failedCount = failedCount + 1;
-                    appendTestLog(activeScenario + ': Failed');
-                    appendTestLog('  Error: ' + string(caseFailure.message));
+                    processedCount = processedCount + 1;
+                    % The count represents results processed, not live
+                    % simulation progress (run(tc) is a blocking call).
+                    updateTestLogLine(progressRow, "Running: " + ...
+                        string(min(processedCount, totalCount)) + "/" + string(totalCount));
+                    drawnow;
                 end
-                processedCount = processedCount + 1;
-                stepProgress(40 + 35*caseIndex/totalCount, ...
-                    'Completed ' + string(processedCount) + '/' + string(totalCount) + ' testcases');
-                drawnow;
             end
-            runActiveLabel.Text = 'Testcase Running: Completed';
-            stopRunMonitor();
-            setRunStatus('Processing results');
             if processedCount < totalCount
                 incompleteCount = incompleteCount + (totalCount - processedCount);
                 appendTestLog("Warning: Missing results for " + ...
@@ -1564,8 +1544,8 @@ renderRunLog();
             % Keep compile hierarchy information in the monitor header / startup
             % diagnostics, not in the end-of-run testcase summary.
             % Only completed runs have reportable Test Manager results.
-            if ~isempty(reportRuns)
-                reportResult = reportRuns;
+            if processedCount > 0
+                reportResult = latestReportResult;
             end
             stepProgress(90,'Refreshing Data viewer and report controls');
             updateReportButton();
@@ -1870,21 +1850,9 @@ renderRunLog();
                 mkdir(destinationFolder);
             end
             filePath = fullfile(destinationFolder, [projectName '_TestReport' ext]);
-            reportItems = reportResult;
-            if ~iscell(reportItems), reportItems = {reportItems}; end
-            targetPaths = strings(numel(reportItems),1);
-            for reportIndex = 1:numel(reportItems)
-                targetPaths(reportIndex) = string(filePath);
-                if numel(reportItems) > 1
-                    [folderOut, stemOut, extensionOut] = fileparts(filePath);
-                    targetPaths(reportIndex) = string(fullfile(folderOut, ...
-                        sprintf('%s_%03d%s',stemOut,reportIndex,extensionOut)));
-                end
-            end
-            existingReports = targetPaths(arrayfun(@(p) isfile(p),targetPaths));
-            if ~isempty(existingReports)
+            if isfile(filePath)
                 choice = uiconfirm(dlg, ...
-                    sprintf('%d report file(s) already exist. Replace them?',numel(existingReports)), ...
+                    'The report already exists. Replace it?', ...
                     'Replace Report', 'Options', {'Replace','Cancel'}, ...
                     'DefaultOption', 2, 'CancelOption', 2, 'Icon', 'warning');
                 if ~strcmp(choice, 'Replace')
@@ -1895,9 +1863,7 @@ renderRunLog();
             setBusy(true);
             restoreBusy = onCleanup(@() setBusy(false)); %#ok<NASGU>
             try
-                for reportIndex = 1:numel(reportItems)
-                    reportPath = char(targetPaths(reportIndex));
-                    sltest.testmanager.report(reportItems{reportIndex}, reportPath, ...
+                sltest.testmanager.report(reportResult, filePath, ...
                     'IncludeTestResults', idx, ...
                     'Title', char(titleField.Value), ...
                     'Author', char(authorField.Value), ...
@@ -1905,21 +1871,13 @@ renderRunLog();
                     'IncludeComparisonSignalPlots', logical(comparisonPlots.Value), ...
                     'IncludeErrorMessages', logical(errorMessages.Value), ...
                     'IncludeCoverageResult', logical(coverageResults.Value), ...
-                    'LaunchReport', logical(launchReport.Value) && ...
-                        reportIndex == numel(reportItems));
-                    if ~isfile(reportPath)
-                        error('BusHarnessApp:MissingReport', ...
-                            'Test Manager did not produce the expected report file.');
-                    end
+                    'LaunchReport', logical(launchReport.Value));
+                if ~isfile(filePath)
+                    error('BusHarnessApp:MissingReport', ...
+                        'Test Manager did not produce the expected report file.');
                 end
                 finishProgress(true,'Report saved');
-                if numel(reportItems) > 1
-                    appendTestLog('Gen Report Successful: ' + ...
-                        string(numel(reportItems)) + ' individual reports in ' + ...
-                        string(destinationFolder));
-                else
-                    appendTestLog('Gen Report Successful: ' + string(filePath));
-                end
+                appendTestLog('Gen Report Successful: ' + string(filePath));
                 delete(dlg);
             catch reportError
                 finishProgress(false,'Report export failed');
