@@ -16,6 +16,7 @@ runMonitorHarness = '';
 runMonitorLastState = '';
 runMonitorRunning = false;
 runMonitorCompileEvents = strings(0,1);
+runResultCount = 0;
 progressActive = false;
 progressTask = '';
 runHierarchy = struct('Models', strings(0,1), 'Blocks', strings(0,1), 'Available', false, 'Diagnostic', '');
@@ -204,7 +205,7 @@ end
 testLog = uipanel(testLayout, 'Title', 'Run Log', 'FontWeight', 'bold');
 testLog.Layout.Row = 4;
 testLog.Layout.Column = 3;
-testLogLayout = uigridlayout(testLog, [2 1], 'RowHeight', {30,'1x'}, ...
+testLogLayout = uigridlayout(testLog, [3 1], 'RowHeight', {30,78,'1x'}, ...
     'Padding', [10 6 10 10], 'RowSpacing',4);
 runMonitorBar = uigridlayout(testLogLayout,[1 3], ...
     'ColumnWidth', {'1.2x','0.9x','1.1x'}, ...
@@ -216,9 +217,22 @@ runElapsedLabel = uilabel(runMonitorBar,'Text','Elapsed: 00:00:00', ...
 runCompileLabel = uilabel(runMonitorBar,'Text','Compile: not measured', ...
     'Tooltip','Shows all models in the reference hierarchy; confirmed compile count requires a Test Manager diagnostic', ...
     'FontColor',muted);
+% uitextarea does not support bold fragments. Keep the complete plain-text
+% log below, and show a compact scrollable, bold testcase result list above.
+runResultPanel = uipanel(testLogLayout,'Title','Testcase results', ...
+    'FontWeight','bold','BorderType','line');
+runResultPanel.Layout.Row = 2;
+runResultGrid = uigridlayout(runResultPanel,[1 2], ...
+    'ColumnWidth',{'1x',72},'RowHeight',{22}, ...
+    'Padding',[4 2 4 2], 'RowSpacing',2,'ColumnSpacing',4, ...
+    'Scrollable','on');
+resultPlaceholder = uilabel(runResultGrid,'Text','No test results yet', ...
+    'FontColor',muted);
+resultPlaceholder.Layout.Row = 1;
+resultPlaceholder.Layout.Column = [1 2];
 testMessages = uitextarea(testLogLayout, 'Editable', 'off', ...
     'Tooltip','Run Log: scroll vertically to review previous entries');
-testMessages.Layout.Row = 2;
+testMessages.Layout.Row = 3;
 
 % Persistent application-wide task progress, visible in every tab and on
 % the welcome screen. Percent denotes completed *workflow stages*, not
@@ -451,6 +465,7 @@ updateProjectView();
         runMonitorStarted = [];
         runMonitorHarness = '';
         testMessages.Value = {''};
+        resetRunResultRows();
         fastRestart.Value = false;
         simulationMode.Value = 'Normal';
         coverageEnabled.Value = false;
@@ -1326,6 +1341,7 @@ updateProjectView();
         reportResult = [];
         updateReportButton();
         testMessages.Value = {'Preparing selected iterations...'};
+        resetRunResultRows();
         runStatusLabel.Text = 'Status: Preparing';
         runElapsedLabel.Text = 'Elapsed: 00:00:00';
         runCompileLabel.Text = 'Compile: not measured';
@@ -1448,6 +1464,7 @@ updateProjectView();
                     end
                     iterationStatus = iterationOutcomeText(details(j).Outcome);
                     appendTestLog(iterationLabel + ": " + iterationStatus);
+                    addRunResultRow(iterationLabel,iterationStatus);
                     % Per-iteration duration is provided by Test Manager;
                     % do not divide the total run duration between cases.
                     try
@@ -1525,11 +1542,8 @@ updateProjectView();
                 setRunStatus('Completed');
             end
             appendTestLog(sprintf('Run elapsed: %s',formatElapsedHMS(toc(runMonitorStarted))));
-            appendTestLog('Compiled model count: ' + compileCountDescription());
-            if runHierarchy.Available
-                appendTestLog('Hierarchy contains ' + string(numel(runHierarchy.Models)) + ...
-                    ' unique models (dependency inventory, not compilation proof).');
-            end
+            % Keep compile hierarchy information in the monitor header / startup
+            % diagnostics, not in the end-of-run testcase summary.
             % Only completed runs have reportable Test Manager results.
             if processedCount > 0
                 reportResult = latestReportResult;
@@ -1586,6 +1600,44 @@ updateProjectView();
         end
     end
 
+    function resetRunResultRows()
+        if ~isgraphics(runResultGrid), return; end
+        delete(runResultGrid.Children);
+        runResultGrid.RowHeight = {22};
+        msg = uilabel(runResultGrid,'Text','No test results yet', ...
+            'FontColor',muted);
+        msg.Layout.Row = 1;
+        msg.Layout.Column = [1 2];
+        runResultCount = 0;
+    end
+
+    function addRunResultRow(testcaseName, outcome)
+        % Each row is independent UI text so both the testcase and its
+        % PASS/FAIL status can be bold without altering the plain Run Log.
+        if ~isgraphics(runResultGrid), return; end
+        if runResultCount == 0
+            delete(runResultGrid.Children);
+        end
+        runResultCount = runResultCount + 1;
+        runResultGrid.RowHeight = repmat({22},1,runResultCount);
+        caseLabel = uilabel(runResultGrid,'Text',char(testcaseName), ...
+            'FontWeight','bold','Tooltip',char(testcaseName));
+        caseLabel.Layout.Row = runResultCount;
+        caseLabel.Layout.Column = 1;
+        outcomeLabel = uilabel(runResultGrid,'Text',upper(char(outcome)), ...
+            'FontWeight','bold','HorizontalAlignment','right');
+        outcomeLabel.Layout.Row = runResultCount;
+        outcomeLabel.Layout.Column = 2;
+        switch lower(strtrim(string(outcome)))
+            case "passed"
+                outcomeLabel.FontColor = [0.12 0.52 0.28];
+            case "failed"
+                outcomeLabel.FontColor = [0.8 0.17 0.15];
+            otherwise
+                outcomeLabel.FontColor = muted;
+        end
+    end
+
     function setRunStatus(status)
         if ~isgraphics(app), return; end
         runStatusLabel.Text = 'Status: ' + string(status);
@@ -1625,7 +1677,8 @@ updateProjectView();
             state = char(get_param(name,'SimulationStatus'));
             if ~strcmpi(state,runMonitorLastState)
                 runMonitorLastState = state;
-                appendTestLog('Model status: ' + string(state));
+                % State transitions still drive status/compile tracking,
+                % but frequent Fast Restart transitions stay out of Run Log.
                 switch lower(state)
                     case {'initializing','compiling'}
                         setRunStatus('Compiling / ' + string(state));

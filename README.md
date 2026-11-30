@@ -1,4 +1,14 @@
-# Simulink Testing v1.5.1
+# Simulink Testing v1.5.2
+
+## v1.5.2 — Quiet Run Log and bold testcase outcomes
+
+- **PATCH** — Suppress repetitive `Model status: compiled/restarting/running` lines from Run Log while keeping status updates and compile tracking active.
+- Add a compact, scrollable **Testcase results** area above the Run Log. Both testcase names and PASS/FAIL outcomes are **bold**; PASS appears green and FAIL red.
+- Remove the redundant end-of-run `Compiled model count: not reported ...` and `Hierarchy contains ...` lines; model hierarchy information remains available in the initial diagnostics and run monitor header.
+- Retain the complete plain-text Run Log for diagnostics, Test Manager outcomes, model hierarchy, per-iteration duration, and errors. MATLAB `uitextarea` cannot bold individual fragments, so result highlighting uses separate MATLAB labels.
+- Preserve Elapsed HH:MM:SS, progress footer, Open Harness, Fast Restart, and scrolling.
+- MATLAB/Simulink interactive UI still requires runtime verification.
+
 
 ## v1.5.1 — Fix elapsed timer label/log type mismatch
 

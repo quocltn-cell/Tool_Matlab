@@ -2,6 +2,13 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.5.2] - 2026-11-30
+
+### Fixed
+- Hide verbose top-model status transitions from Run Log without changing live Status or compile monitoring.
+- Highlight testcase names and PASS/FAIL with bold labels in a dedicated scrollable results strip.
+- Omit redundant compiled-model-count and hierarchy-inventory summaries at the end of each Run Test.
+
 ## [1.5.1] - 2026-11-30
 
 ### Fixed
