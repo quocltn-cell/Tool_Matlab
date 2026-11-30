@@ -2,6 +2,12 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.5.1] - 2026-11-30
+
+### Fixed
+- Fix MATLAB Run Test timer errors by formatting `HH:MM:SS` label and Run Log messages with `sprintf` instead of adding character vectors.
+- Cover timer updates, stop/cleanup, successful completion and exception logging.
+
 ## [1.5.0] - 2026-11-30
 
 ### Added

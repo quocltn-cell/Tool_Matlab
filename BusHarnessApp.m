@@ -1524,7 +1524,7 @@ updateProjectView();
             else
                 setRunStatus('Completed');
             end
-            appendTestLog('Run elapsed: ' + formatElapsedHMS(toc(runMonitorStarted)));
+            appendTestLog(sprintf('Run elapsed: %s',formatElapsedHMS(toc(runMonitorStarted))));
             appendTestLog('Compiled model count: ' + compileCountDescription());
             if runHierarchy.Available
                 appendTestLog('Hierarchy contains ' + string(numel(runHierarchy.Models)) + ...
@@ -1574,7 +1574,7 @@ updateProjectView();
             stopRunMonitor();
             setRunStatus('Error');
             appendTestLog("Run Test failed: " + string(failure.message));
-            appendTestLog('Run elapsed before error: ' + formatElapsedHMS(toc(runMonitorStarted)));
+            appendTestLog(sprintf('Run elapsed before error: %s',formatElapsedHMS(toc(runMonitorStarted))));
             if ~isempty(failure.stack)
                 appendTestLog(sprintf('  Source: %s:%d', ...
                     failure.stack(1).name, failure.stack(1).line));
@@ -1618,7 +1618,7 @@ updateProjectView();
     function updateRunMonitor()
         if ~runMonitorRunning || ~isgraphics(app), return; end
         if ~isempty(runMonitorStarted)
-            runElapsedLabel.Text = 'Elapsed: ' + formatElapsedHMS(toc(runMonitorStarted));
+            runElapsedLabel.Text = sprintf('Elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)));
         end
         try
             [~,name] = fileparts(runMonitorHarness);
@@ -1669,7 +1669,7 @@ updateProjectView();
             runMonitorTimer = [];
         end
         if ~isempty(runMonitorStarted) && isgraphics(app)
-            runElapsedLabel.Text = 'Elapsed: ' + formatElapsedHMS(toc(runMonitorStarted));
+            runElapsedLabel.Text = sprintf('Elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)));
         end
     end
 

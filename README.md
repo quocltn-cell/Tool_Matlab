@@ -1,4 +1,9 @@
-# Simulink Testing v1.5.0
+# Simulink Testing v1.5.1
+
+## v1.5.1 — Fix elapsed timer label/log type mismatch
+
+- **PATCH:** Fixed Run Test timer failure caused by using MATLAB character-array arithmetic (`'Elapsed: ' + formatElapsedHMS(...)`) instead of text concatenation. All four time-display locations now use `sprintf`, including live updates, run completion, and error logs.
+- Preserves `HH:MM:SS`, compilation monitor, progress footer, and Test Manager behavior. Added a static regression guard and MATLAB smoke checks for text formatting. Interactive runtime verification remains pending.
 
 ## v1.5.0 — HH:MM:SS run timer and app-wide task progress
 
