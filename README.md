@@ -1,4 +1,12 @@
-# Simulink Testing v1.4.2
+# Simulink Testing v1.5.0
+
+## v1.5.0 — HH:MM:SS run timer and app-wide task progress
+
+- **MINOR:** Changed the Run Test elapsed counter and final run duration log to `HH:MM:SS` (hours may exceed 24), using `formatElapsedHMS.m` to avoid rounding up partial seconds.
+- Added a **persistent progress bar at the bottom of the application**, visible in Setting, Run Test, Data, and on the welcome screen. It shows the active workflow stage for Reload Testcase, Build Harness, Load Testcase to Harness, Build Test, Run Test and Gen Report.
+- Staged progress uses confirmed workflow milestones. During synchronous `run(tc)` the bar holds at a **Running** milestone until Test Manager returns; no fabricated real-time per-iteration percentage is displayed.
+- Failure/cancel paths preserve the last completed milestone and report why the task stopped instead of displaying false success.
+- Status, compile hierarchy, fast restart, output data, scrollable Run Log and bordered testcases are preserved. MATLAB/Simulink UI runtime verification is pending.
 
 ## v1.4.2 — Show all referenced models in Run Test compile monitor
 

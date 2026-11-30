@@ -2,6 +2,15 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.5.0] - 2026-11-30
+
+### Added
+- A persistent bottom progress bar for testcase reload, harness build, Test Manager build/run, and report export. Completed stages advance the bar, with explicit error and cancellation status.
+- Elapsed Run Test time formatted as `HH:MM:SS`, including final summary and error output.
+
+### Changed
+- Progress during synchronous `run(tc)` reports a running phase, not speculative iteration completion percentages.
+
 ## [1.4.2] - 2026-11-30
 
 ### Fixed

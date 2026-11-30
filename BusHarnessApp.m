@@ -16,6 +16,8 @@ runMonitorHarness = '';
 runMonitorLastState = '';
 runMonitorRunning = false;
 runMonitorCompileEvents = strings(0,1);
+progressActive = false;
+progressTask = '';
 runHierarchy = struct('Models', strings(0,1), 'Blocks', strings(0,1), 'Available', false, 'Diagnostic', '');
 runConfirmedCompileCount = NaN;
 % The latest Test Manager result is valid only for this open project/run.
@@ -31,8 +33,8 @@ project = emptyProject();
 app = uifigure('Name', 'Simulink Testing', ...
     'Position', [110 110 1060 740], 'Color', paper, ...
     'CloseRequestFcn', @closeApp);
-layout = uigridlayout(app, [3 1]);
-layout.RowHeight = {66, 0, '1x'};
+layout = uigridlayout(app, [4 1]);
+layout.RowHeight = {66, 0, '1x', 42};
 layout.Padding = [18 14 18 14];
 layout.RowSpacing = 0;
 layout.BackgroundColor = paper;
@@ -209,7 +211,7 @@ runMonitorBar = uigridlayout(testLogLayout,[1 3], ...
     'Padding',[0 0 0 0],'ColumnSpacing',6);
 runStatusLabel = uilabel(runMonitorBar,'Text','Status: Ready', ...
     'FontWeight','bold', 'FontColor',muted);
-runElapsedLabel = uilabel(runMonitorBar,'Text','Elapsed: 0 s', ...
+runElapsedLabel = uilabel(runMonitorBar,'Text','Elapsed: 00:00:00', ...
     'FontWeight','bold','FontColor',navy);
 runCompileLabel = uilabel(runMonitorBar,'Text','Compile: not measured', ...
     'Tooltip','Shows all models in the reference hierarchy; confirmed compile count requires a Test Manager diagnostic', ...
@@ -218,6 +220,21 @@ testMessages = uitextarea(testLogLayout, 'Editable', 'off', ...
     'Tooltip','Run Log: scroll vertically to review previous entries');
 testMessages.Layout.Row = 2;
 
+% Persistent application-wide task progress, visible in every tab and on
+% the welcome screen. Percent denotes completed *workflow stages*, not
+% the duration/progress of a synchronous Test Manager simulation.
+progressPanel = uipanel(layout,'BorderType','none','BackgroundColor',paper);
+progressPanel.Layout.Row = 4;
+progressLayout = uigridlayout(progressPanel,[1 3], ...
+    'ColumnWidth',{215,'1x',54},'RowHeight',{'1x'}, ...
+    'Padding',[4 4 4 4],'ColumnSpacing',10,'BackgroundColor',paper);
+progressText = uilabel(progressLayout,'Text','Ready', ...
+    'FontColor',muted,'FontSize',11,'Tooltip','Current app task and stage');
+progressBar = uigauge(progressLayout,'linear', ...
+    'Limits',[0 100],'Value',0,'MajorTicks',[], 'MinorTicks',[]);
+progressBar.Tooltip = 'Completed workflow milestones, not simulation time';
+progressPercent = uilabel(progressLayout,'Text','0%', ...
+    'HorizontalAlignment','right','FontColor',muted);
 
 % Create the menu panels after the main layout so they appear above it.
 menuPanel = uipanel(app, 'Visible', 'off', 'BorderType', 'none');
@@ -240,11 +257,11 @@ updateProjectView();
         if isempty(projectRoot)
             tabs.Visible = 'off';
             tabs.SelectedTab = settingTab;
-            layout.RowHeight = {66, 0, '1x'};
+            layout.RowHeight = {66, 0, '1x', 42};
             welcome.Visible = 'on';
         else
             welcome.Visible = 'off';
-            layout.RowHeight = {66, '1x', 0};
+            layout.RowHeight = {66, '1x', 0, 42};
             tabs.Visible = 'on';
         end
     end
@@ -429,7 +446,7 @@ updateProjectView();
         pendingList.Data = emptyTestcaseTable();
         stopRunMonitor();
         runStatusLabel.Text = 'Status: Ready';
-        runElapsedLabel.Text = 'Elapsed: 0 s';
+        runElapsedLabel.Text = 'Elapsed: 00:00:00';
         runCompileLabel.Text = 'Compile: not measured';
         runMonitorStarted = [];
         runMonitorHarness = '';
@@ -715,12 +732,14 @@ updateProjectView();
         % A lightweight Excel refresh automatically updates existing MAT
         % scenarios. Do not change the harness or create new scenarios here.
         if busy, return; end
+        beginProgress('Reload Testcase','Reading latest Excel data');
         try
             if isempty(excelPaths)
                 error('BusHarnessApp:ExcelSelection', ...
                     'Add at least one testcase Excel file before reloading.');
             end
             [count, failureText] = readTestcaseNames();
+            stepProgress(10,'Excel testcase list refreshed');
             if strlength(failureText) > 0
                 error('BusHarnessApp:ExcelPreview', '%s', char(failureText));
             end
@@ -730,12 +749,14 @@ updateProjectView();
                     sprintf('Excel testcase(s) displayed: %d',count); ...
                     'No harness exists yet: MAT unchanged. Use Build Harness first.'};
                 statusLabel.Text = 'Excel testcase list refreshed';
+                finishProgress(true,'Excel preview updated; no harness MAT yet');
                 return
             end
             % Auto-update all existing scenarios irrespective of checkbox
             % state. Checkbox selections are for full harness operations.
             processHarness(true, true);
         catch failure
+            finishProgress(false,'Reload Testcase failed');
             buildLogArea.Value = {'Reload Testcase Failed'; ...
                 ['Error: ' failure.message]};
             statusLabel.Text = 'Reload Testcase failed';
@@ -964,6 +985,7 @@ updateProjectView();
         end
         total = numel(selected);
         buildLogArea.Value = {char(operation + " in progress...")};
+        beginProgress(operation,'Validating project and testcase selection');
         drawnow;
         setBusy(true);
         cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
@@ -1000,6 +1022,7 @@ updateProjectView();
                 error('BusHarnessApp:MissingHarness', ...
                     'No existing harness found. Use Build Harness first.');
             end
+            stepProgress(15,'Reading and validating Excel workbooks');
             [allCases, merged] = readHarnessExcel(excel, commonPaths);
             allNames = reshape(string({allCases.Name}),[],1);
             if ~all(ismember(selected,allNames))
@@ -1008,8 +1031,10 @@ updateProjectView();
             end
             % Keep one predictable merged workbook for the whole project.
             % Each source sheet remains a separate worksheet in this file.
+            stepProgress(35,'Merging selected testcases into one workbook');
             mergedFile = writeMergedWorkbook(merged, selected, outputFolder, excel);
             mergedPaths = string(mergedFile);
+            stepProgress(55,'Updating Signal Editor MAT / building harness');
             if reload
                 info = createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness);
             else
@@ -1018,6 +1043,7 @@ updateProjectView();
             % Remove only files generated by the previous merge naming
             % scheme, and only after the harness/MAT operation succeeds.
             removeLegacyMergedWorkbooks(merged, outputFolder, mergedFile);
+            stepProgress(80,'Saving project metadata and refreshing UI');
             lastInfo = info;
             if ~isempty(projectRoot)
                 [~, stem, extension] = fileparts(info.HarnessFile);
@@ -1070,7 +1096,9 @@ updateProjectView();
             dataViewer.clear();
             reportResult = [];
             updateReportButton();
+            finishProgress(true,'Testcase operation completed');
         catch failure
+            finishProgress(false,'Testcase operation failed');
             % Current implementation imports the selected testcases as one
             % atomic batch. On failure it does not claim partial successes.
             if reload
@@ -1092,6 +1120,7 @@ updateProjectView();
         if busy
             return
         end
+        beginProgress('Build Test','Validating Signal Editor scenarios');
         setBusy(true);
         cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
         stage = 'reading Signal Editor scenarios';
@@ -1140,6 +1169,7 @@ updateProjectView();
                     'Options', {'Replace', 'Cancel'}, ...
                     'DefaultOption', 2, 'CancelOption', 2, 'Icon', 'warning');
                 if ~strcmp(choice, 'Replace')
+                    finishProgress(false,'Cancelled — existing Test Manager file unchanged');
                     testMessages.Value = {'Build Test Cancelled'; ...
                         'Existing Test Manager file was not changed.'};
                     return
@@ -1156,6 +1186,7 @@ updateProjectView();
                     'Cannot create a temporary Build Test folder: %s', message);
             end
             temporaryFile = fullfile(tempFolder, [model '_Tests.mldatx']);
+            stepProgress(20,'Creating Test Manager test file');
             stage = 'creating temporary Test Manager file';
             tf = sltest.testmanager.TestFile(temporaryFile);
             stage = 'removing default Test Manager suite';
@@ -1163,6 +1194,7 @@ updateProjectView();
             for k = numel(initialSuites):-1:1
                 remove(initialSuites(k));
             end
+            stepProgress(40,'Creating test suite and iterations');
             stage = 'creating test suite';
             suite = createTestSuite(tf, [model '_TestSuite']);
             stage = 'creating simulation test case';
@@ -1177,6 +1209,7 @@ updateProjectView();
                 setTestParam(iteration, 'SignalEditorScenario', char(scenario));
                 addIteration(tc, iteration, char(scenario));
             end
+            stepProgress(65,'Saving and checking Test Manager file');
             stage = 'saving temporary Test Manager file';
             saveToFile(tf);
             % Close the temporary Test Manager handle after saving. This
@@ -1186,6 +1219,7 @@ updateProjectView();
                 error('BusHarnessApp:MissingTestFile', ...
                     'The temporary Test Manager file was not saved.');
             end
+            stepProgress(80,'Installing Test Manager file');
             stage = 'replacing existing Test Manager file';
             backupFolder = tempname;
             [ok, message] = mkdir(backupFolder);
@@ -1234,10 +1268,12 @@ updateProjectView();
                 catch
                 end
             end
+            finishProgress(true,'Test Manager file created');
             testMessages.Value = { ...
                 'Build Test Successful'; ...
                 sprintf('Test iterations created: %d', numel(scenarios))};
         catch failure
+            finishProgress(false,'Build Test failed: ' + string(stage));
             % Restore the exact previous MLDATX files if replacement or
             % project-metadata saving fails. Do not silently lose backups.
             restorationErrors = {};
@@ -1284,13 +1320,14 @@ updateProjectView();
             uialert(app, 'Tick at least one test case.', 'Run Test');
             return
         end
+        beginProgress('Run Test','Preparing selected iterations');
         setBusy(true);
         cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
         reportResult = [];
         updateReportButton();
         testMessages.Value = {'Preparing selected iterations...'};
         runStatusLabel.Text = 'Status: Preparing';
-        runElapsedLabel.Text = 'Elapsed: 0 s';
+        runElapsedLabel.Text = 'Elapsed: 00:00:00';
         runCompileLabel.Text = 'Compile: not measured';
         runConfirmedCompileCount = NaN;
         runMonitorStarted = tic;
@@ -1339,6 +1376,7 @@ updateProjectView();
             % every selected scenario before running. Scenario changes are
             % applied by Test Manager iterations; this preflight does not
             % claim compilation reuse across independent run(tc) calls.
+            stepProgress(15,'Checking MAT scenarios and iterations');
             verifyHarnessMatBeforeRun(savedHarnessFile(), selected);
             if logical(fastRestart.Value)
                 appendTestLog("Smart Fast Restart: MAT scenarios verified; " + ...
@@ -1366,6 +1404,7 @@ updateProjectView();
                 appendTestLog("Output capture configuration warning: " + ...
                     string(outputConfigureError.message));
             end
+            stepProgress(30,'Configuring Test Manager and Fast Restart');
             applyRunSettings(tf, tc, harness);
             wasEnabled = false(size(iterations));
             for k = 1:numel(iterations)
@@ -1381,10 +1420,12 @@ updateProjectView();
             progressRow = numel(testMessages.Value);
             drawnow;
             setRunStatus('Running');
+            stepProgress(40,'Running Test Manager (duration not measurable by API)');
             startRunMonitor(harness);
             % TestCase.run is synchronous. Timer callbacks can be delayed
             % while MATLAB is busy; the final elapsed time is authoritative.
             result = run(tc);
+            stepProgress(75,'Test Manager finished; processing results');
             stopRunMonitor();
             setRunStatus('Processing results');
             latestReportResult = result;
@@ -1483,7 +1524,7 @@ updateProjectView();
             else
                 setRunStatus('Completed');
             end
-            appendTestLog(sprintf('Run elapsed: %.0f s',toc(runMonitorStarted)));
+            appendTestLog('Run elapsed: ' + formatElapsedHMS(toc(runMonitorStarted)));
             appendTestLog('Compiled model count: ' + compileCountDescription());
             if runHierarchy.Available
                 appendTestLog('Hierarchy contains ' + string(numel(runHierarchy.Models)) + ...
@@ -1493,6 +1534,7 @@ updateProjectView();
             if processedCount > 0
                 reportResult = latestReportResult;
             end
+            stepProgress(90,'Refreshing Data viewer and report controls');
             updateReportButton();
             % Populate the Data inspector from actual iteration results.
             try
@@ -1528,16 +1570,20 @@ updateProjectView();
                 appendTestLog("Data viewer: " + string(dataFailure.message));
             end
         catch failure
+            finishProgress(false,'Run Test failed');
             stopRunMonitor();
             setRunStatus('Error');
             appendTestLog("Run Test failed: " + string(failure.message));
-            appendTestLog(sprintf('Run elapsed before error: %.0f s',toc(runMonitorStarted)));
+            appendTestLog('Run elapsed before error: ' + formatElapsedHMS(toc(runMonitorStarted)));
             if ~isempty(failure.stack)
                 appendTestLog(sprintf('  Source: %s:%d', ...
                     failure.stack(1).name, failure.stack(1).line));
             end
         end
         stopRunMonitor();
+        if progressActive
+            finishProgress(true,'Run Test finished');
+        end
     end
 
     function setRunStatus(status)
@@ -1572,7 +1618,7 @@ updateProjectView();
     function updateRunMonitor()
         if ~runMonitorRunning || ~isgraphics(app), return; end
         if ~isempty(runMonitorStarted)
-            runElapsedLabel.Text = sprintf('Elapsed: %.0f s',toc(runMonitorStarted));
+            runElapsedLabel.Text = 'Elapsed: ' + formatElapsedHMS(toc(runMonitorStarted));
         end
         try
             [~,name] = fileparts(runMonitorHarness);
@@ -1623,7 +1669,7 @@ updateProjectView();
             runMonitorTimer = [];
         end
         if ~isempty(runMonitorStarted) && isgraphics(app)
-            runElapsedLabel.Text = sprintf('Elapsed: %.0f s',toc(runMonitorStarted));
+            runElapsedLabel.Text = 'Elapsed: ' + formatElapsedHMS(toc(runMonitorStarted));
         end
     end
 
@@ -1769,6 +1815,7 @@ updateProjectView();
                     return
                 end
             end
+            beginProgress('Gen Report','Exporting Test Manager report');
             setBusy(true);
             restoreBusy = onCleanup(@() setBusy(false)); %#ok<NASGU>
             try
@@ -1785,9 +1832,11 @@ updateProjectView();
                     error('BusHarnessApp:MissingReport', ...
                         'Test Manager did not produce the expected report file.');
                 end
+                finishProgress(true,'Report saved');
                 appendTestLog("Gen Report Successful: " + string(filePath));
                 delete(dlg);
             catch reportError
+                finishProgress(false,'Report export failed');
                 appendTestLog("Gen Report Failed: " + string(reportError.message));
                 uialert(dlg, reportError.message, 'Gen Report Failed');
             end
@@ -1918,7 +1967,38 @@ updateProjectView();
         end
     end
 
+    function beginProgress(operation,description)
+        % A stage-based progress bar. Synchronous Matlab operations have
+        % no granular callback, so do not claim percentage within a stage.
+        progressTask = char(string(operation));
+        progressActive = true;
+        stepProgress(0,description);
+    end
+
+    function stepProgress(percent,description)
+        if ~isgraphics(app), return; end
+        value = min(100,max(0,double(percent)));
+        progressBar.Value = value;
+        progressPercent.Text = sprintf('%.0f%%',value);
+        progressText.Text = char(string(progressTask) + ' — ' + string(description));
+        drawnow limitrate nocallbacks;
+    end
+
+    function finishProgress(succeeded,description)
+        if ~progressActive, return; end
+        progressActive = false;
+        if succeeded
+            stepProgress(100,description);
+        else
+            % Preserve the last verified milestone, not a false 100%.
+            stepProgress(progressBar.Value,description);
+        end
+    end
+
     function setBusy(value)
+        if ~value && progressActive
+            finishProgress(false,'Stopped before completion');
+        end
         busy = value;
         enabled = matlab.lang.OnOffSwitchState(~value);
         modelField.Enable = enabled;
