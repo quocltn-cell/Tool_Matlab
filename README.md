@@ -1,4 +1,11 @@
-# Simulink Testing v1.5.2
+# Simulink Testing v1.6.0
+
+## v1.6.0 — Live testcase progress in the original Run Log
+
+- **MINOR:** Removed the separate Testcase results panel. A bold **Testcase Running: <name>** label now shows which case is executing; **<name>: Passed/Failed** is added in bold green/red directly in the same scrollable Run Log immediately after each iteration finishes.
+- The Simulink Test Manager `run(tc)` API is synchronous. Each selected iteration is run separately so its outcome can be displayed before the next case starts. Fast Restart **compile reuse across independent runs is not guaranteed** and may incur overhead.
+- Results from all case runs are retained for Data Output. Generate Report writes one file per completed run when several iterations were selected.
+- Preserves model hierarchy, status, HH:MM:SS clock and progress footer. Interactive MATLAB/Simulink verification remains necessary.
 
 ## v1.5.2 — Quiet Run Log and bold testcase outcomes
 

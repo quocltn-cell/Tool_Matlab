@@ -16,7 +16,6 @@ runMonitorHarness = '';
 runMonitorLastState = '';
 runMonitorRunning = false;
 runMonitorCompileEvents = strings(0,1);
-runResultCount = 0;
 progressActive = false;
 progressTask = '';
 runHierarchy = struct('Models', strings(0,1), 'Blocks', strings(0,1), 'Available', false, 'Diagnostic', '');
@@ -205,34 +204,24 @@ end
 testLog = uipanel(testLayout, 'Title', 'Run Log', 'FontWeight', 'bold');
 testLog.Layout.Row = 4;
 testLog.Layout.Column = 3;
-testLogLayout = uigridlayout(testLog, [3 1], 'RowHeight', {30,78,'1x'}, ...
-    'Padding', [10 6 10 10], 'RowSpacing',4);
+testLogLayout = uigridlayout(testLog,[3 1],'RowHeight',{30,24,'1x'}, ...
+    'Padding',[10 6 10 10],'RowSpacing',4);
 runMonitorBar = uigridlayout(testLogLayout,[1 3], ...
-    'ColumnWidth', {'1.2x','0.9x','1.1x'}, ...
-    'Padding',[0 0 0 0],'ColumnSpacing',6);
+    'ColumnWidth',{'1.2x','0.9x','1.1x'},'Padding',[0 0 0 0], ...
+    'ColumnSpacing',6);
 runStatusLabel = uilabel(runMonitorBar,'Text','Status: Ready', ...
-    'FontWeight','bold', 'FontColor',muted);
+    'FontWeight','bold','FontColor',muted);
 runElapsedLabel = uilabel(runMonitorBar,'Text','Elapsed: 00:00:00', ...
     'FontWeight','bold','FontColor',navy);
 runCompileLabel = uilabel(runMonitorBar,'Text','Compile: not measured', ...
-    'Tooltip','Shows all models in the reference hierarchy; confirmed compile count requires a Test Manager diagnostic', ...
     'FontColor',muted);
-% uitextarea does not support bold fragments. Keep the complete plain-text
-% log below, and show a compact scrollable, bold testcase result list above.
-runResultPanel = uipanel(testLogLayout,'Title','Testcase results', ...
-    'FontWeight','bold','BorderType','line');
-runResultPanel.Layout.Row = 2;
-runResultGrid = uigridlayout(runResultPanel,[1 2], ...
-    'ColumnWidth',{'1x',72},'RowHeight',{22}, ...
-    'Padding',[4 2 4 2], 'RowSpacing',2,'ColumnSpacing',4, ...
-    'Scrollable','on');
-resultPlaceholder = uilabel(runResultGrid,'Text','No test results yet', ...
-    'FontColor',muted);
-resultPlaceholder.Layout.Row = 1;
-resultPlaceholder.Layout.Column = [1 2];
-testMessages = uitextarea(testLogLayout, 'Editable', 'off', ...
-    'Tooltip','Run Log: scroll vertically to review previous entries');
-testMessages.Layout.Row = 3;
+runActiveLabel = uilabel(testLogLayout,'Text','Testcase Running: —', ...
+    'FontWeight','bold','FontColor',blue);
+runActiveLabel.Layout.Row = 2;
+testMessages = uitextarea(app,'Editable','off','Visible','off');
+testMessages.Value = {''};
+richRunLog = uihtml(testLogLayout,'HTMLSource','<div></div>');
+richRunLog.Layout.Row = 3;
 
 % Persistent application-wide task progress, visible in every tab and on
 % the welcome screen. Percent denotes completed *workflow stages*, not
@@ -266,6 +255,7 @@ app.WindowButtonMotionFcn = @hoverProjectMenu;
 app.WindowButtonDownFcn = @dismissOutsideMenu;
 app.SizeChangedFcn = @(~, ~) hideMenu();
 updateProjectView();
+renderRunLog();
 
     function updateProjectView()
         if isempty(projectRoot)
@@ -465,7 +455,8 @@ updateProjectView();
         runMonitorStarted = [];
         runMonitorHarness = '';
         testMessages.Value = {''};
-        resetRunResultRows();
+        runActiveLabel.Text = 'Testcase Running: —';
+        renderRunLog();
         fastRestart.Value = false;
         simulationMode.Value = 'Normal';
         coverageEnabled.Value = false;
@@ -1187,10 +1178,12 @@ updateProjectView();
                     finishProgress(false,'Cancelled — existing Test Manager file unchanged');
                     testMessages.Value = {'Build Test Cancelled'; ...
                         'Existing Test Manager file was not changed.'};
+                    renderRunLog();
                     return
                 end
             end
             testMessages.Value = {'Building Test Manager file...'};
+            renderRunLog();
             drawnow;
             % Build outside the project so a failed build cannot damage the
             % existing MLDATX and output/ never accumulates _2/_3 copies.
@@ -1287,6 +1280,7 @@ updateProjectView();
             testMessages.Value = { ...
                 'Build Test Successful'; ...
                 sprintf('Test iterations created: %d', numel(scenarios))};
+            renderRunLog();
         catch failure
             finishProgress(false,'Build Test failed: ' + string(stage));
             % Restore the exact previous MLDATX files if replacement or
@@ -1316,6 +1310,7 @@ updateProjectView();
                 lines{end+1} = ['Backup folder: ' backupFolder];
             end
             testMessages.Value = lines;
+            renderRunLog();
         end
         if ~isempty(tempFolder) && isfolder(tempFolder)
             try
@@ -1341,7 +1336,8 @@ updateProjectView();
         reportResult = [];
         updateReportButton();
         testMessages.Value = {'Preparing selected iterations...'};
-        resetRunResultRows();
+        runActiveLabel.Text = 'Testcase Running: —';
+        renderRunLog();
         runStatusLabel.Text = 'Status: Preparing';
         runElapsedLabel.Text = 'Elapsed: 00:00:00';
         runCompileLabel.Text = 'Compile: not measured';
@@ -1427,26 +1423,14 @@ updateProjectView();
                 wasEnabled(k) = logical(iterations(k).Enabled);
             end
             restore = onCleanup(@() enableIterations(iterations, wasEnabled)); %#ok<NASGU>
-            enableIterations(iterations, ismember(iterationNames, selected));
-            % Keep one progress row and update it as iteration results arrive.
-            % run(tc) is synchronous: actual simulation completes before MATLAB
-            % can report individual iteration outcomes through this UI.
+            % TestCase.run returns iteration results only when it finishes.
+            % Run one enabled iteration at a time for live per-case outcomes.
+            % Fast Restart compile reuse between separate runs is not guaranteed.
             totalCount = numel(selected);
-            appendTestLog("Running: 0/" + string(totalCount));
-            progressRow = numel(testMessages.Value);
-            drawnow;
-            setRunStatus('Running');
-            stepProgress(40,'Running Test Manager (duration not measurable by API)');
-            startRunMonitor(harness);
-            % TestCase.run is synchronous. Timer callbacks can be delayed
-            % while MATLAB is busy; the final elapsed time is authoritative.
-            result = run(tc);
-            stepProgress(75,'Test Manager finished; processing results');
-            stopRunMonitor();
-            setRunStatus('Processing results');
-            latestReportResult = result;
-            if isa(result, 'sltest.testmanager.ResultSet')
-                result = getTestCaseResults(result);
+            ordered = iterationNames(ismember(iterationNames,selected));
+            if logical(fastRestart.Value) && totalCount > 1
+                appendTestLog('Live results: one iteration per Test Manager run; ' + ...
+                    'Fast Restart compile reuse is not guaranteed.');
             end
             passedCount = 0;
             failedCount = 0;
@@ -1454,17 +1438,40 @@ updateProjectView();
             disabledCount = 0;
             unknownCount = 0;
             processedCount = 0;
-            for k = 1:numel(result)
-                details = getIterationResults(result(k));
-                for j = 1:numel(details)
-                    % TestIterationResult.Name is supported across releases.
-                    iterationLabel = string(details(j).Name);
-                    if strlength(strtrim(iterationLabel)) == 0
-                        iterationLabel = "Iteration " + string(j);
+            result = [];
+            reportRuns = {};
+            startRunMonitor(harness);
+            for caseIndex = 1:totalCount
+                activeScenario = ordered(caseIndex);
+                enableIterations(iterations, iterationNames == activeScenario);
+                runActiveLabel.Text = 'Testcase Running: ' + activeScenario;
+                setRunStatus('Running');
+                stepProgress(40 + 35*(caseIndex-1)/totalCount, ...
+                    'Executing testcase ' + activeScenario);
+                drawnow;
+                try
+                    caseResultSet = run(tc);
+                    reportRuns{end+1} = caseResultSet; %#ok<AGROW>
+                    caseResults = caseResultSet;
+                    if isa(caseResultSet,'sltest.testmanager.ResultSet')
+                        caseResults = getTestCaseResults(caseResultSet);
                     end
-                    iterationStatus = iterationOutcomeText(details(j).Outcome);
-                    appendTestLog(iterationLabel + ": " + iterationStatus);
-                    addRunResultRow(iterationLabel,iterationStatus);
+                    if isempty(result)
+                        result = caseResults(:);
+                    else
+                        result = [result(:);caseResults(:)]; %#ok<AGROW>
+                    end
+                    foundCurrent = false;
+                    for k = 1:numel(caseResults)
+                        details = getIterationResults(caseResults(k));
+                        for j = 1:numel(details)
+                            iterationLabel = string(details(j).Name);
+                            if iterationLabel ~= activeScenario || foundCurrent
+                                continue
+                            end
+                            foundCurrent = true;
+                            iterationStatus = iterationOutcomeText(details(j).Outcome);
+                            appendTestLog(iterationLabel + ': ' + iterationStatus);
                     % Per-iteration duration is provided by Test Manager;
                     % do not divide the total run duration between cases.
                     try
@@ -1511,14 +1518,26 @@ updateProjectView();
                             % Optional diagnostic property varies by release.
                         end
                     end
-                    processedCount = processedCount + 1;
-                    % The count represents results processed, not live
-                    % simulation progress (run(tc) is a blocking call).
-                    updateTestLogLine(progressRow, "Running: " + ...
-                        string(min(processedCount, totalCount)) + "/" + string(totalCount));
-                    drawnow;
+                        end
+                    end
+                    if ~foundCurrent
+                        incompleteCount = incompleteCount + 1;
+                        appendTestLog(activeScenario + ': Incomplete');
+                        appendTestLog('  Warning: no matching iteration result.');
+                    end
+                catch caseFailure
+                    failedCount = failedCount + 1;
+                    appendTestLog(activeScenario + ': Failed');
+                    appendTestLog('  Error: ' + string(caseFailure.message));
                 end
+                processedCount = processedCount + 1;
+                stepProgress(40 + 35*caseIndex/totalCount, ...
+                    'Completed ' + string(processedCount) + '/' + string(totalCount) + ' testcases');
+                drawnow;
             end
+            runActiveLabel.Text = 'Testcase Running: Completed';
+            stopRunMonitor();
+            setRunStatus('Processing results');
             if processedCount < totalCount
                 incompleteCount = incompleteCount + (totalCount - processedCount);
                 appendTestLog("Warning: Missing results for " + ...
@@ -1545,8 +1564,8 @@ updateProjectView();
             % Keep compile hierarchy information in the monitor header / startup
             % diagnostics, not in the end-of-run testcase summary.
             % Only completed runs have reportable Test Manager results.
-            if processedCount > 0
-                reportResult = latestReportResult;
+            if ~isempty(reportRuns)
+                reportResult = reportRuns;
             end
             stepProgress(90,'Refreshing Data viewer and report controls');
             updateReportButton();
@@ -1586,6 +1605,7 @@ updateProjectView();
         catch failure
             finishProgress(false,'Run Test failed');
             stopRunMonitor();
+            runActiveLabel.Text = 'Testcase Running: Error';
             setRunStatus('Error');
             appendTestLog("Run Test failed: " + string(failure.message));
             appendTestLog(sprintf('Run elapsed before error: %s',formatElapsedHMS(toc(runMonitorStarted))));
@@ -1600,42 +1620,33 @@ updateProjectView();
         end
     end
 
-    function resetRunResultRows()
-        if ~isgraphics(runResultGrid), return; end
-        delete(runResultGrid.Children);
-        runResultGrid.RowHeight = {22};
-        msg = uilabel(runResultGrid,'Text','No test results yet', ...
-            'FontColor',muted);
-        msg.Layout.Row = 1;
-        msg.Layout.Column = [1 2];
-        runResultCount = 0;
-    end
-
-    function addRunResultRow(testcaseName, outcome)
-        % Each row is independent UI text so both the testcase and its
-        % PASS/FAIL status can be bold without altering the plain Run Log.
-        if ~isgraphics(runResultGrid), return; end
-        if runResultCount == 0
-            delete(runResultGrid.Children);
+    function renderRunLog()
+        % Render escaped text, bold individual outcome lines in the same log.
+        if ~isgraphics(richRunLog), return; end
+        lines = string(testMessages.Value(:));
+        paragraphs = strings(numel(lines),1);
+        for ii = 1:numel(lines)
+            value = char(lines(ii));
+            safe = strrep(value,'&','&amp;');
+            safe = strrep(safe,'<','&lt;');
+            safe = strrep(safe,'>','&gt;');
+            safe = strrep(safe,'"','&quot;');
+            trimmed = strtrim(value);
+            if ~isempty(regexp(trimmed,'^.+:\s+(Passed|Failed|Pass|Fail)$','once'))
+                if ~isempty(regexp(trimmed,':\s+(Passed|Pass)$','once'))
+                    color = '#16743a';
+                else
+                    color = '#bb2a2a';
+                end
+                paragraphs(ii) = "<div style='font-weight:700;color:" + ...
+                    color + "'>" + string(safe) + "</div>";
+            else
+                paragraphs(ii) = "<div>" + string(safe) + "</div>";
+            end
         end
-        runResultCount = runResultCount + 1;
-        runResultGrid.RowHeight = repmat({22},1,runResultCount);
-        caseLabel = uilabel(runResultGrid,'Text',char(testcaseName), ...
-            'FontWeight','bold','Tooltip',char(testcaseName));
-        caseLabel.Layout.Row = runResultCount;
-        caseLabel.Layout.Column = 1;
-        outcomeLabel = uilabel(runResultGrid,'Text',upper(char(outcome)), ...
-            'FontWeight','bold','HorizontalAlignment','right');
-        outcomeLabel.Layout.Row = runResultCount;
-        outcomeLabel.Layout.Column = 2;
-        switch lower(strtrim(string(outcome)))
-            case "passed"
-                outcomeLabel.FontColor = [0.12 0.52 0.28];
-            case "failed"
-                outcomeLabel.FontColor = [0.8 0.17 0.15];
-            otherwise
-                outcomeLabel.FontColor = muted;
-        end
+        richRunLog.HTMLSource = "<div style='font:12px Consolas,monospace;" + ...
+            "white-space:pre-wrap;overflow-wrap:anywhere;padding:4px;" + ...
+            "line-height:1.45'>" + join(paragraphs,newline) + "</div>";
     end
 
     function setRunStatus(status)
@@ -1859,9 +1870,21 @@ updateProjectView();
                 mkdir(destinationFolder);
             end
             filePath = fullfile(destinationFolder, [projectName '_TestReport' ext]);
-            if isfile(filePath)
+            reportItems = reportResult;
+            if ~iscell(reportItems), reportItems = {reportItems}; end
+            targetPaths = strings(numel(reportItems),1);
+            for reportIndex = 1:numel(reportItems)
+                targetPaths(reportIndex) = string(filePath);
+                if numel(reportItems) > 1
+                    [folderOut, stemOut, extensionOut] = fileparts(filePath);
+                    targetPaths(reportIndex) = string(fullfile(folderOut, ...
+                        sprintf('%s_%03d%s',stemOut,reportIndex,extensionOut)));
+                end
+            end
+            existingReports = targetPaths(arrayfun(@(p) isfile(p),targetPaths));
+            if ~isempty(existingReports)
                 choice = uiconfirm(dlg, ...
-                    sprintf('This report already exists:\n%s\n\nReplace it?', filePath), ...
+                    sprintf('%d report file(s) already exist. Replace them?',numel(existingReports)), ...
                     'Replace Report', 'Options', {'Replace','Cancel'}, ...
                     'DefaultOption', 2, 'CancelOption', 2, 'Icon', 'warning');
                 if ~strcmp(choice, 'Replace')
@@ -1872,7 +1895,9 @@ updateProjectView();
             setBusy(true);
             restoreBusy = onCleanup(@() setBusy(false)); %#ok<NASGU>
             try
-                sltest.testmanager.report(reportResult, filePath, ...
+                for reportIndex = 1:numel(reportItems)
+                    reportPath = char(targetPaths(reportIndex));
+                    sltest.testmanager.report(reportItems{reportIndex}, reportPath, ...
                     'IncludeTestResults', idx, ...
                     'Title', char(titleField.Value), ...
                     'Author', char(authorField.Value), ...
@@ -1880,13 +1905,21 @@ updateProjectView();
                     'IncludeComparisonSignalPlots', logical(comparisonPlots.Value), ...
                     'IncludeErrorMessages', logical(errorMessages.Value), ...
                     'IncludeCoverageResult', logical(coverageResults.Value), ...
-                    'LaunchReport', logical(launchReport.Value));
-                if ~isfile(filePath)
-                    error('BusHarnessApp:MissingReport', ...
-                        'Test Manager did not produce the expected report file.');
+                    'LaunchReport', logical(launchReport.Value) && ...
+                        reportIndex == numel(reportItems));
+                    if ~isfile(reportPath)
+                        error('BusHarnessApp:MissingReport', ...
+                            'Test Manager did not produce the expected report file.');
+                    end
                 end
                 finishProgress(true,'Report saved');
-                appendTestLog("Gen Report Successful: " + string(filePath));
+                if numel(reportItems) > 1
+                    appendTestLog('Gen Report Successful: ' + ...
+                        string(numel(reportItems)) + ' individual reports in ' + ...
+                        string(destinationFolder));
+                else
+                    appendTestLog('Gen Report Successful: ' + string(filePath));
+                end
                 delete(dlg);
             catch reportError
                 finishProgress(false,'Report export failed');
@@ -2009,6 +2042,7 @@ updateProjectView();
 
     function appendTestLog(line)
         testMessages.Value = [string(testMessages.Value(:)); string(line)];
+        renderRunLog();
     end
 
     function updateTestLogLine(rowIndex, line)
@@ -2017,6 +2051,7 @@ updateProjectView();
         if rowIndex >= 1 && rowIndex <= numel(logLines)
             logLines(rowIndex) = string(line);
             testMessages.Value = logLines;
+            renderRunLog();
         end
     end
 

@@ -16,7 +16,7 @@ for snippet in (
     "runMonitorTimer = timer('ExecutionMode','fixedSpacing'",
     "'Period',1,'BusyMode','drop'",
     "function stopRunMonitor()",
-    "result = run(tc);",
+    "caseResultSet = run(tc);",
     "stopRunMonitor();",
     "get_param(name,'SimulationStatus')",
     "seconds(details(j).Duration)",
@@ -31,13 +31,13 @@ for snippet in (
 assert "logSplitSlider" not in s
 assert "splitHeightLabel" not in s
 assert "resizeRunLog" not in s
-assert "testMessages = uitextarea(testLogLayout, 'Editable', 'off'" in s
-assert "testMessages.Layout.Row = 3" in s
+assert "richRunLog = uihtml(testLogLayout" in s
+assert "richRunLog.Layout.Row = 3" in s
 assert "casePanel = uipanel(testcaseRows,'BorderType','line'" in s
 assert "casePanel.Layout.Row = idx" in s
 assert "caseRow = uigridlayout(casePanel,[1 3]" in s
 assert "openCase = uibutton(caseRow,'Text','Open Harness'" in s
 assert s.count("stopRunMonitor();") >= 4
 assert "'1x', '1x'}, 'ColumnWidth', {'3x', '2x'}" not in s
-assert (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip() == '1.5.2'
+assert (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip() == '1.6.0'
 print('PASS: layout split + status, compile diagnostic, timer and iteration timing')

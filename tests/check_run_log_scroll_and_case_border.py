@@ -7,9 +7,9 @@ assert "verticalSplit = uipanel(testLayout" in s
 assert "horizontalSplit = uipanel(testLayout" in s
 for old in ('logSplitSlider', 'splitHeightLabel', 'resizeRunLog', "'Log height'"):
     assert old not in s, old
-assert "testMessages = uitextarea(testLogLayout, 'Editable', 'off'" in s
-assert "testMessages.Layout.Row = 3;" in s
-assert "'RowHeight', {30,78,'1x'}" in s
+assert "richRunLog = uihtml(testLogLayout" in s
+assert "richRunLog.Layout.Row = 3;" in s
+assert "'RowHeight',{30,24,'1x'}" in s
 assert "'Scrollable','on'" in s
 assert "testcaseRows = uigridlayout(testcaseGrid,[1 1]" in s
 assert "casePanel = uipanel(testcaseRows,'BorderType','line'" in s

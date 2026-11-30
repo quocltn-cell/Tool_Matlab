@@ -2,6 +2,19 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.6.0] - 2026-11-30
+
+### Added
+- Live active-testcase display and immediate PASS/FAIL log updates after each case finishes.
+- Bold colored results inside the original scrollable Run Log.
+
+### Changed
+- Execute selected iterations as separate synchronous Test Manager calls, with corresponding impact on Fast Restart compile reuse.
+- Generate one report per Test Manager run when multiple iterations are selected.
+
+### Removed
+- Separate Testcase results panel.
+
 ## [1.5.2] - 2026-11-30
 
 ### Fixed
