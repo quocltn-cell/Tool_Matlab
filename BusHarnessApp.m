@@ -1429,8 +1429,8 @@ renderRunLog();
             totalCount = numel(selected);
             ordered = iterationNames(ismember(iterationNames,selected));
             if logical(fastRestart.Value) && totalCount > 1
-                appendTestLog('Live results: one iteration per Test Manager run; ' + ...
-                    'Fast Restart compile reuse is not guaranteed.');
+                appendTestLog(['Live results: one iteration per Test Manager run; ' ...
+                    'Fast Restart compile reuse is not guaranteed.']);
             end
             passedCount = 0;
             failedCount = 0;

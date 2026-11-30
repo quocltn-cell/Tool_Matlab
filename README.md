@@ -1,4 +1,10 @@
-# Simulink Testing v1.6.0
+# Simulink Testing v1.6.1
+
+## v1.6.1 — Fix incompatible-size error in Fast Restart log
+
+- **PATCH:** Correct invalid MATLAB char-vector addition in the Fast Restart multi-testcase Run Log. Use bracket concatenation instead of `+` for two character literals.
+- No change to testcase execution, Fast Restart configuration, Data Output, reports or rich Run Log.
+- Added regression guard; MATLAB/Simulink runtime confirmation still needed.
 
 ## v1.6.0 — Live testcase progress in the original Run Log
 

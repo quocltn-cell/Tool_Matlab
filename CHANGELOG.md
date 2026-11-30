@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.6.1] - 2026-11-30
+
+### Fixed
+- Fix MATLAB `Arrays have incompatible sizes for this operation` in Fast Restart multi-testcase log; concatenate character vectors using brackets.
+
 ## [1.6.0] - 2026-11-30
 
 ### Added
