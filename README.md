@@ -1,4 +1,11 @@
-# Simulink Testing v1.4.1
+# Simulink Testing v1.4.2
+
+## v1.4.2 — Show all referenced models in Run Test compile monitor
+
+- **PATCH:** Run Test now inventories the **complete Model Reference hierarchy**, including nested referenced models and Model block paths, before Test Manager begins the run. Uses documented `find_mdlrefs` with `AllLevels=true` and `IncludeProtectedModels=true` on the top Harness; no direct compile/status queries on referenced models.
+- Displays count of unique models in the hierarchy and the list of reference names/paths in Run Log. A dependency inventory is explicitly **not** the count of models actually compiled.
+- Keeps Test Manager diagnostic-derived compilation counts separate. When no authoritative count exists, the panel and log say **compile count: unreported** instead of showing only the top model or inventing a count.
+- Keeps elapsed time, run status, Open Harness and scrolling Run Log unchanged. Runtime behavior still needs MATLAB/Simulink verification.
 
 ## v1.4.1 — Restore bordered testcase rows and simplify Run Log scrolling
 

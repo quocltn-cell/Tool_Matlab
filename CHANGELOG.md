@@ -2,6 +2,12 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.4.2] - 2026-11-30
+
+### Fixed
+- Inventory all referenced models in the Run Test model hierarchy (all levels), with Model block paths.
+- Show top-model status observations separately from a verified compiled-model count.
+
 ## [1.4.1] - 2026-11-28
 
 ### Fixed

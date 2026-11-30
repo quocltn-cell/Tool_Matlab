@@ -16,6 +16,8 @@ runMonitorHarness = '';
 runMonitorLastState = '';
 runMonitorRunning = false;
 runMonitorCompileEvents = strings(0,1);
+runHierarchy = struct('Models', strings(0,1), 'Blocks', strings(0,1), 'Available', false, 'Diagnostic', '');
+runConfirmedCompileCount = NaN;
 % The latest Test Manager result is valid only for this open project/run.
 reportResult = [];
 projectRoot = '';
@@ -210,7 +212,7 @@ runStatusLabel = uilabel(runMonitorBar,'Text','Status: Ready', ...
 runElapsedLabel = uilabel(runMonitorBar,'Text','Elapsed: 0 s', ...
     'FontWeight','bold','FontColor',navy);
 runCompileLabel = uilabel(runMonitorBar,'Text','Compile: not measured', ...
-    'Tooltip','Only observed compile events are counted; model hierarchy is not a compile count', ...
+    'Tooltip','Shows all models in the reference hierarchy; confirmed compile count requires a Test Manager diagnostic', ...
     'FontColor',muted);
 testMessages = uitextarea(testLogLayout, 'Editable', 'off', ...
     'Tooltip','Run Log: scroll vertically to review previous entries');
@@ -1290,11 +1292,24 @@ updateProjectView();
         runStatusLabel.Text = 'Status: Preparing';
         runElapsedLabel.Text = 'Elapsed: 0 s';
         runCompileLabel.Text = 'Compile: not measured';
+        runConfirmedCompileCount = NaN;
         runMonitorStarted = tic;
         drawnow;
         try
             [harness, model, ~, scenarios] = testHarnessScenarios(savedHarnessFile());
             runMonitorHarness = char(harness);
+            % Discover all reference levels BEFORE Test Manager runs.
+            % Do not query a referenced model's compiled status: only the
+            % harness is the top of the compiled model hierarchy.
+            runHierarchy = compileHierarchySnapshot(harness);
+            logModelReferenceHierarchy(runHierarchy);
+            if runHierarchy.Available
+                runCompileLabel.Text = 'Hierarchy: ' + ...
+                    string(numel(runHierarchy.Models)) + ...
+                    ' model(s) | compile count: unreported';
+            else
+                runCompileLabel.Text = 'Compile count: unreported';
+            end
             names = harnessScenarioNames(rows.TestCase);
             selected = names(rows.Selected);
             if ~isequal(sort(names), sort(scenarios))
@@ -1470,6 +1485,10 @@ updateProjectView();
             end
             appendTestLog(sprintf('Run elapsed: %.0f s',toc(runMonitorStarted)));
             appendTestLog('Compiled model count: ' + compileCountDescription());
+            if runHierarchy.Available
+                appendTestLog('Hierarchy contains ' + string(numel(runHierarchy.Models)) + ...
+                    ' unique models (dependency inventory, not compilation proof).');
+            end
             % Only completed runs have reportable Test Manager results.
             if processedCount > 0
                 reportResult = latestReportResult;
@@ -1580,9 +1599,14 @@ updateProjectView();
         catch
             % Simulink/Model Reference versions differ in status support.
         end
-        if ~contains(string(runCompileLabel.Text),'(Test Manager log)')
-            runCompileLabel.Text = 'Compile observed: ' + ...
-                string(numel(runMonitorCompileEvents)) + ' model(s)';
+        if isnan(runConfirmedCompileCount)
+            if runHierarchy.Available
+                runCompileLabel.Text = 'Hierarchy: ' + ...
+                    string(numel(runHierarchy.Models)) + ...
+                    ' model(s) | compile count: unreported';
+            else
+                runCompileLabel.Text = 'Compile count: unreported';
+            end
         end
     end
 
@@ -1615,6 +1639,7 @@ updateProjectView();
                     '(?i)(\d+)\s+models?\s+(?:were\s+)?compiled', ...
                     'tokens','once');
                 if ~isempty(numericCount)
+                    runConfirmedCompileCount = str2double(numericCount{1});
                     runCompileLabel.Text = "Compiled: " + string(numericCount{1}) + ...
                         ' (Test Manager log)';
                 end
@@ -1622,13 +1647,37 @@ updateProjectView();
         end
     end
 
+    function logModelReferenceHierarchy(snapshot)
+        % A dependency list is not proof that each model was compiled.
+        if ~snapshot.Available
+            appendTestLog('Model reference hierarchy unavailable: ' + ...
+                string(snapshot.Diagnostic));
+            return
+        end
+        appendTestLog('Model hierarchy: ' + string(numel(snapshot.Models)) + ...
+            ' unique model(s) including top, ' + ...
+            string(numel(snapshot.Blocks)) + ' Model Reference block(s)');
+        for modelIndex = 1:numel(snapshot.Models)
+            currentName = snapshot.Models(modelIndex);
+            if modelIndex == 1
+                appendTestLog('  [Top] ' + currentName);
+            else
+                appendTestLog('  [Referenced] ' + currentName + ...
+                    ' (compile not independently verified)');
+            end
+        end
+        for blockIndex = 1:numel(snapshot.Blocks)
+            appendTestLog('  Model block: ' + snapshot.Blocks(blockIndex));
+        end
+    end
+
     function desc = compileCountDescription()
-        if contains(runCompileLabel.Text,'(Test Manager log)')
-            desc = string(runCompileLabel.Text);
+        if ~isnan(runConfirmedCompileCount)
+            desc = string(runConfirmedCompileCount) + ' (Test Manager log)';
         else
             desc = 'not reported by Test Manager (' + ...
                 string(numel(runMonitorCompileEvents)) + ...
-                ' top-model compile/init event(s) observed; not a compile total)';
+                ' top-model init/compile status observation(s); not a compile total)';
         end
     end
 
