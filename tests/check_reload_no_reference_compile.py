@@ -14,7 +14,8 @@ assert 'compatibility = validateScenarioUpdate' in reload
 assert 'isequaln(written.(scenarioName), scenarioData.(scenarioName))' in reload
 assert 'backupReloadFile(matBackup, matFile)' in reload
 assert 'getElement(dataset' in reload and 'setElement(dataset' in reload
-assert 'validateSignalValueRange(newValue, sample)' in reload
+assert 'newValue = testcaseSignalValue(changes(i), sample)' in reload
+assert 'validateSignalValueRange(value, sample)' in s.split('function value = testcaseSignalValue', 1)[1].split('function period', 1)[0]
 assert 'BusHarness:MATSignalAmbiguous' in reload
 assert 'set_param(editor' not in reload
 assert 'save_system(' not in reload

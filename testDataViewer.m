@@ -366,10 +366,8 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
 
     function styleOutputSignalRows(signalTable,names)
         % Color every Excel output row independently of Plot selection.
-        % Red: verified Model / Expect waveforms differ at one or more
-        % discrete time intervals. Green: identical over the input timeline.
-        % Neutral: either trace is missing / ambiguous or data are unreadable.
-        % This is an exact waveform comparison, not a Test Assessment verdict.
+        % Red: a sample fails its expected comparison. Green: all checked samples
+        % match. Missing, ambiguous or unchecked waveforms stay neutral.
         try
             removeStyle(signalTable);
             names = reshape(string(names),[],1);
@@ -377,10 +375,10 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             caseName = string(state.SelectedOutputCase);
             resultIndex = find(strcmp(string({state.Results.Name}),caseName),1);
             if isempty(resultIndex), return; end
-            [expected,~] = readScenario(state.ScenarioFile,caseName);
+            [expected,~,comparisons] = readScenario(state.ScenarioFile,caseName);
             if isempty(expected), return; end
             expected = expected(contains(lower(string({expected.Name})),"_exp"));
-            paired = pairOutputs(state.Results(resultIndex).Signals,expected);
+            paired = pairOutputs(state.Results(resultIndex).Signals,expected,comparisons);
             if isempty(paired), return; end
             [tStart,tEnd,hasTimeline] = scenarioInputTimeline(state.ScenarioFile,caseName);
             redRows = [];
@@ -500,11 +498,11 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 showMessage(v,'No saved result for selected testcase.');
                 return
             end
-            [expected,diagnostic] = readScenario(state.ScenarioFile,chosen);
+            [expected,diagnostic,comparisons] = readScenario(state.ScenarioFile,chosen);
             if ~isempty(expected)
                 expected = expected(contains(lower(string({expected.Name})),"_exp"));
             end
-            signals = pairOutputs(state.Results(idx).Signals,expected);
+            signals = pairOutputs(state.Results(idx).Signals,expected,comparisons);
             % Explain missing real Model output instead of presenting Expect
             % alone without stating that no comparison was possible.
             actualSignalNames = strings(0,1);
@@ -534,7 +532,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 for m=1:numel(actual)
                     signals(end+1,1) = struct('Name',string(actual(m).Name), ...
                         'ModelTime',actual(m).Time,'ModelData',actual(m).Data, ...
-                        'ExpectTime',[],'ExpectData',[]); %#ok<AGROW>
+                        'ExpectTime',[],'ExpectData',[], 'CompareTime',[], 'CompareData',[]); %#ok<AGROW>
                 end
             end
             if strlength(string(diagnostic))>0
@@ -638,7 +636,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                         error('SimulinkTesting:NoOutputWaveform', ...
                             'Neither Model nor Expect has plottable samples.');
                     end
-                    % A failed equality overlay is nonfatal; keep both traces.
+                    % A failed comparison overlay is nonfatal; keep both traces.
                     if hasModel && hasExpect
                         try
                             drawMatching(ax,s,@(~,~) clickAxis(mode,[],ax));
@@ -1174,7 +1172,8 @@ end
 tag.String = sprintf(formatStr,double(value));
 end
 
-function [signals, diagnostic] = readScenario(file,name)
+function [signals, diagnostic, comparisons] = readScenario(file,name)
+comparisons = [];
 signals = struct('Name',{},'Time',{},'Data',{});
 diagnostic = '';
 if ~isfile(file)
@@ -1197,6 +1196,10 @@ try
     end
     % Dataset elements can be raw structs (not Signal objects); defer
     % naming and nested bus traversal to flattenTestSignals.
+    comparisons = outputComparisonSignals(data);
+    if ~isempty(comparisons)
+        data = removeElement(data,[comparisons.Index]);
+    end
     signals = flattenTestSignals(data,"");
     if isempty(signals)
         diagnostic = 'Scenario contains no scalar numeric signal leaves.';
@@ -1206,11 +1209,11 @@ catch failure
 end
 end
 
-function paired = pairOutputs(actual,expected)
+function paired = pairOutputs(actual,expected,comparisons)
 %PAIROUTPUTS Pair verified Signal Editor *_Exp signals with logged outputs.
 % Use normalized char paths; never use string == '.' as a character-index
 % operation (that triggered the previous extractAfter/graphics-like error).
-paired = struct('Name',{},'ModelTime',{},'ModelData',{},'ExpectTime',{},'ExpectData',{});
+paired = struct('Name',{},'ModelTime',{},'ModelData',{},'ExpectTime',{},'ExpectData',{},'CompareTime',{},'CompareData',{});
 if isempty(expected), return; end
 actualNames = strings(numel(actual),1);
 for j=1:numel(actual)
@@ -1238,17 +1241,28 @@ for i=1:numel(expected)
     else
         t=actual(matches).Time; d=actual(matches).Data;
     end
+    compareTime = [];
+    compareData = [];
+    name = regexprep(string(expected(i).Name), '\(\d+\)$', '');
+    for j = 1:numel(comparisons)
+        path = comparisons(j).Bus + "." + comparisons(j).Signal;
+        if name == path || endsWith(name, "." + path)
+            compareTime = comparisons(j).Track.Time;
+            compareData = comparisons(j).Track.Data;
+            break
+        end
+    end
     paired(end+1,1) = struct('Name',displayName, ...
         'ModelTime',t,'ModelData',d, ...
-        'ExpectTime',expected(i).Time, ...
-        'ExpectData',expected(i).Data); %#ok<AGROW>
+        'ExpectTime',expected(i).Time, 'ExpectData',expected(i).Data, ...
+        'CompareTime',compareTime, 'CompareData',compareData); %#ok<AGROW>
 end
 end
 
 function result = compareOutputWaveforms(pair,tStart,tEnd,hasTimeline)
 %COMPAREOUTPUTWAVEFORMS Compare two discrete step signals in time order.
-% This is a strict sample-value match; a Test Assessment may use different
-% tolerances, so this color is a visual diagnostic, not a Pass/Fail verdict.
+% Use the scenario's operator at each recorded sample. These colors are
+% a waveform diagnostic; the testcase verdict comes from Test Manager.
 result = "Unknown";
 if isempty(pair.ModelTime) || isempty(pair.ModelData) || ...
         isempty(pair.ExpectTime) || isempty(pair.ExpectData)
@@ -1273,19 +1287,24 @@ if modelTime(1) > tStart + 1e-10 || expectTime(1) > tStart + 1e-10
 end
 checkTimes = unique([tStart; tEnd; ...
     modelTime(modelTime>=tStart & modelTime<=tEnd); ...
-    expectTime(expectTime>=tStart & expectTime<=tEnd)]);
+    expectTime(expectTime>=tStart & expectTime<=tEnd); ...
+    pair.CompareTime(pair.CompareTime>=tStart & pair.CompareTime<=tEnd)]);
 % Guard against an unexpectedly massive logging dataset.
 if isempty(checkTimes) || numel(checkTimes)>200000, return; end
+compared = false;
 for k=1:numel(checkTimes)
+    mode = comparisonModeAt(pair,checkTimes(k));
+    if mode == 0, continue; end
     modelValue = sampleAt(modelTime,modelData,checkTimes(k));
     expectValue = sampleAt(expectTime,expectData,checkTimes(k));
     if ~isfinite(modelValue) || ~isfinite(expectValue), return; end
-    if modelValue ~= expectValue
+    compared = true;
+    if ~matchesExpected(modelValue,expectValue,mode)
         result = "Different";
         return
     end
 end
-result = "Equal";
+if compared, result = "Equal"; end
 end
 
 function name = normalizeOutputPath(raw)
@@ -1298,18 +1317,34 @@ end
 
 function drawMatching(ax,s,onClick)
 if isempty(s.ModelTime) || isempty(s.ExpectTime), return; end
-% Strict equality over the recorded discrete samples. Green is NOT a pass
-% verdict: Test Assessment might apply different time and type semantics.
-t = unique([s.ModelTime(:);s.ExpectTime(:)]);
+% Highlight recorded samples that satisfy the active comparison.
+t = unique([s.ModelTime(:);s.ExpectTime(:);s.CompareTime(:)]);
 if numel(t)>100000, return; end
 for i=1:numel(t)-1
     a = sampleAt(s.ModelTime,s.ModelData,t(i));
     b = sampleAt(s.ExpectTime,s.ExpectData,t(i));
-    if isfinite(a) && isfinite(b) && isequal(a,b)
+    if isfinite(a) && isfinite(b) && matchesExpected(a,b,comparisonModeAt(s,t(i)))
         line(ax,[t(i) t(i+1)],[a a],'Color',[0.12 0.66 0.30], ...
             'LineWidth',2.4,'HitTest','on', ...
             'PickableParts','visible','ButtonDownFcn',onClick);
     end
+end
+end
+
+function mode = comparisonModeAt(pair,time)
+mode = 1;
+if ~isempty(pair.CompareTime)
+    mode = sampleAt(pair.CompareTime,pair.CompareData,time);
+end
+end
+
+function matched = matchesExpected(actual,expected,mode)
+switch mode
+    case 1, matched = actual == expected;
+    case 2, matched = actual > expected;
+    case 3, matched = actual < expected;
+    case 4, matched = actual ~= expected;
+    otherwise, matched = false;
 end
 end
 

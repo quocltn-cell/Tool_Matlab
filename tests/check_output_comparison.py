@@ -1,0 +1,20 @@
+"""Check operator tracks are connected to assessment and rebuilt during reload."""
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+harness = (root / 'createBusTestHarness.m').read_text()
+viewer = (root / 'testDataViewer.m').read_text()
+
+assert 'operators = ["==", ">", "<", "~="]' in harness
+assert 'comparisonSymbols(rule.ComparisonIndex)' in harness
+assert 'comparisonPorts = editorOutputs(' in harness
+assert 'data = zeros(numel(time),1,\'uint8\')' in harness
+assert 'data(time >= rows(k).Time) = outputMode(rows(k))' in harness
+assert 'rows([rows.Type] == "O" & [rows.Index] == rule.Port & [rows.Signal] == rule.Signal)' in harness
+assert 'comparisonTrack(rows(trackRows == j)' in harness
+assert 'scenario = addElement(scenario, track,' in harness
+assert 'value = excelValue(operand, sample)' in harness
+assert 'BusHarness:OutputComparisonRebuild' in harness
+assert 'if mode == 0, continue; end' in viewer
+assert 'case 4, matched = actual ~= expected;' in viewer
+print('PASS: output operators are held per signal and scenario in build, reload and viewer')

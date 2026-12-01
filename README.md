@@ -1,4 +1,12 @@
-# Simulink Testing v1.7.0
+# Simulink Testing v1.8.0
+
+## v1.8.0 — Expected output comparisons
+
+In Excel rows with `Type = O`, use `> 30`, `< Limit` or `!= 42` in `Value`. A plain value still means equality. The operator and threshold take effect at the row's accumulated time, then hold until the next output row for that signal. Another signal's row does not change the comparison. If a signal uses these operators, its comparison starts at that signal's first output row in each testcase.
+
+A parameter name is resolved in the MATLAB Base Workspace when building or reloading. The threshold uses the output signal's datatype and value validation. For array outputs, greater/less compares all elements and inequality requires at least one different element.
+
+Use **Load Testcase to Harness** or **Build Harness** the first time a signal gains a comparison input. Afterward, **Reload Testcase** can change its operator, threshold and timing through the existing MAT interface.
 
 ## v1.7.0 — Build elapsed time and Cancel
 
