@@ -785,8 +785,8 @@ renderRunLog();
                 return
             end
             finishProgress(false,'Reload Testcase failed');
-            buildLogArea.Value = {'Reload Testcase Failed'; ...
-                ['Error: ' failure.message]};
+            buildLogArea.Value = {'Reload Testcase Failed'};
+            appendLog(buildFailureLines(failure, 'Error'));
             statusLabel.Text = 'Reload Testcase failed';
         end
     end
@@ -1176,20 +1176,14 @@ renderRunLog();
             if reload
                 buildLogArea.Value = {'Reload Testcase Failed'; ...
                     'MAT update successful: 0'; ...
-                    char(sprintf('MAT update fail: %d', total)); ...
-                    ['Error: ' failure.message]};
+                    char(sprintf('MAT update fail: %d', total))};
             else
                 buildLogArea.Value = {char(operation + " Failed"); ...
                     'Testcase import successful: 0'; ...
-                    char(sprintf('Testcase import fail: %d', total)); ...
-                    ['Error: ' failure.message]};
+                    char(sprintf('Testcase import fail: %d', total))};
             end
             statusLabel.Text = char(operation + " failed");
-            if ~isempty(failure.stack)
-                frames = arrayfun(@(frame) sprintf('  %s:%d (%s)', ...
-                    frame.name, frame.line, frame.file), failure.stack, 'UniformOutput', false);
-                appendLog(frames);
-            end
+            appendLog(buildFailureLines(failure, 'Error'));
         end
     end
 
@@ -1394,7 +1388,7 @@ renderRunLog();
                 if ~isempty(backupFolder) && isfolder(backupFolder) && isempty(restorationErrors)
                     rmdir(backupFolder, 's');
                 end
-                lines = {'Build Test Failed'; ['Step: ' stage]; ['Error: ' failure.message]};
+                lines = [{'Build Test Failed'; ['Step: ' stage]}; buildFailureLines(failure, 'Error')];
                 if ~isempty(restorationErrors)
                     lines{end+1} = ['Restore warning: ' strjoin(restorationErrors, '; ')];
                     lines{end+1} = ['Backup folder: ' backupFolder];
@@ -2378,6 +2372,23 @@ renderRunLog();
             delete(app);
         end
     end
+end
+
+function lines = buildFailureLines(failure, label)
+heading = string(label);
+if ~isempty(failure.identifier)
+    heading = heading + " [" + string(failure.identifier) + "]";
+end
+message = splitlines(string(failure.message));
+lines = [heading + ": " + message(1); message(2:end)];
+for frame = reshape(failure.stack, 1, [])
+    lines(end+1,1) = sprintf('  %s:%d (%s)', frame.name, frame.line, frame.file); %#ok<AGROW>
+end
+for k = 1:numel(failure.cause)
+    details = buildFailureLines(failure.cause{k}, sprintf('Cause %d', k));
+    lines = [lines; "  " + string(details)]; %#ok<AGROW>
+end
+lines = cellstr(lines);
 end
 
 function requireHarnessFunction(name, argumentCount)
