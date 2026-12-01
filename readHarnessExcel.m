@@ -2,8 +2,8 @@ function [cases, merged] = readHarnessExcel(files, commonFiles, selectedSheets, 
 %READHARNESSEXCEL Read ALL testcase sheets and identify duplicate names.
 % selectedSheets is optional; entries are <full-file-path> + newline + <sheet>.
 if nargin < 2, commonFiles = {}; end
-if nargin < 3, if nargin < 4, checkCancel = @() []; end
-selectedSheets = strings(0,1); end
+if nargin < 3, selectedSheets = strings(0,1); end
+if nargin < 4, checkCancel = @() []; end
 selectedSheets = string(selectedSheets(:));
 commonFiles = reshape(string(commonFiles), 1, []);
 commonFiles = commonFiles(commonFiles ~= "");

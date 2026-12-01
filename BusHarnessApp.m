@@ -1046,9 +1046,8 @@ renderRunLog();
             if total == 0
                 error('BusHarnessApp:ImportSelection', 'No compatible existing testcase is available for this operation. Build Harness or use Load Testcase to Harness.');
             end
-            if isempty(which('createBusTestHarness'))
-                error('BusHarnessApp:ToolMissing', 'createBusTestHarness.m is not on the MATLAB path.');
-            end
+            requireHarnessFunction('createBusTestHarness',7);
+            requireHarnessFunction('readHarnessExcel',4);
             outputFolder = pwd;
             if ~isempty(projectRoot)
                 outputFolder = fullfile(projectRoot, 'input');
@@ -1186,6 +1185,11 @@ renderRunLog();
                     ['Error: ' failure.message]};
             end
             statusLabel.Text = char(operation + " failed");
+            if ~isempty(failure.stack)
+                frames = arrayfun(@(frame) sprintf('  %s:%d (%s)', ...
+                    frame.name, frame.line, frame.file), failure.stack, 'UniformOutput', false);
+                appendLog(frames);
+            end
         end
     end
 
@@ -2374,6 +2378,20 @@ renderRunLog();
             delete(app);
         end
     end
+end
+
+function requireHarnessFunction(name, argumentCount)
+resolved = which(name);
+if isempty(resolved)
+    error('BusHarnessApp:ToolMissing', '%s.m is not on the MATLAB path.', name);
+end
+count = nargin(name);
+if count >= 0 && count < argumentCount
+    error('BusHarnessApp:ToolVersionMismatch', ...
+        ['MATLAB resolved %s to "%s". It accepts %d arguments, but this app passes %d. ' ...
+         'Use the matching files from the same Simulink Testing release.'], ...
+        name, resolved, count, argumentCount);
+end
 end
 
 function info = buildSingleHarness(modelFile, excelPaths, inputFolder, checkCancel)

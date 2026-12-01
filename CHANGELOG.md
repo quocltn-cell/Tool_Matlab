@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.9.1] - 2026-12-01
+
+### Fixed
+- Restore optional Excel cancellation defaults and diagnose mismatched harness functions.
+
 ## [1.9.0] - 2026-12-01
 
 ### Added
