@@ -140,7 +140,8 @@ try
             strtrim(extractAfter(inputTypes(~feedback & inputBus), "Bus:"))];
         feedbackNames = setdiff(feedbackNames, externalNames);
         cases = omitFeedbackInputs(cases, feedbackNames);
-        set_param(harness, 'UserData', struct('FeedbackInputNames',feedbackNames), ...
+        % Persist feedback aliases on the Model block for MAT-only reload.
+        set_param(cut, 'UserData', struct('FeedbackInputNames',feedbackNames), ...
             'UserDataPersistent', 'on');
     end
 
@@ -403,7 +404,7 @@ previous = load(matFile, oldScenario);
 if ~isfield(previous, oldScenario)
     error('BusHarness:Reload', 'The saved Signal Editor scenario "%s" is missing.', oldScenario);
 end
-metadata = get_param(harness, 'UserData');
+metadata = get_param(cut, 'UserData');
 if isstruct(metadata) && isscalar(metadata) && isfield(metadata, 'FeedbackInputNames')
     cases = omitFeedbackInputs(cases, metadata.FeedbackInputNames);
 end

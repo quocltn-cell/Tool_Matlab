@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.9.2] - 2026-12-01
+
+### Fixed
+- Save feedback input metadata on the Model Under Test block so Build Harness and MAT-only reload can access it.
+
 ## [1.9.1] - 2026-12-01
 
 ### Fixed
