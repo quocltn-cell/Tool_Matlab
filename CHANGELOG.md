@@ -2,11 +2,6 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
-## [1.9.4] - 2026-12-01
-
-### Fixed
-- Prefer the running app's build and reload helpers when older copies are visible to MATLAB.
-
 ## [1.9.3] - 2026-12-01
 
 ### Fixed

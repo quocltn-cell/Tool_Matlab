@@ -1,8 +1,4 @@
-# Simulink Testing v1.9.4
-
-## v1.9.4 — Prefer bundled build helpers
-
-Build and reload temporarily prioritize the helpers shipped alongside the running app. If the MATLAB Current Folder contains another copy of a bundled function, the app temporarily uses its own folder and restores the previous folder and path after the operation.
+# Simulink Testing v1.9.3
 
 ## v1.9.2 — Fix feedback metadata storage
 
