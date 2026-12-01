@@ -808,8 +808,7 @@ for k = 1:numel(allPorts)
     [buses{k}, ground{k}] = busGround(allPorts(k), dictionary, designData);
 end
 % Resolve output paths once before constructing the common verify list.
-rules = struct('Port', {}, 'Signal', {}, 'Scalar', {}, ...
-    'Ordered', {}, 'UsesComparisonTrack', {}, 'ComparisonIndex', {});
+rules = struct('Port', {}, 'Signal', {}, 'Scalar', {}, 'Ordered', {});
 ruleKeys = strings(0,1);
 for c = 1:numel(cases)
     checkCancel();
@@ -818,26 +817,18 @@ for c = 1:numel(cases)
         outputIndex = find(expectedPorts == rows(k).Index, 1);
         [rows(k).Signal, sample] = validateExcelSignal(rows(k), ground{numel(busInputs)+outputIndex});
         key = string(rows(k).Index) + ":" + rows(k).Signal;
-        mode = outputMode(rows(k));
-        ruleIndex = find(ruleKeys == key,1);
-        if isempty(ruleIndex)
+        if ~any(ruleKeys == key)
             ruleKeys(end+1,1) = key; %#ok<AGROW>
             rules(end+1) = struct('Port', rows(k).Index, ...
                 'Signal', rows(k).Signal, 'Scalar', isscalar(sample), ...
-                'Ordered', supportsOrdering(sample), 'UsesComparisonTrack', false, ...
-                'ComparisonIndex', 0); %#ok<AGROW>
-            ruleIndex = numel(rules);
+                'Ordered', supportsOrdering(sample)); %#ok<AGROW>
         end
-        rules(ruleIndex).UsesComparisonTrack = rules(ruleIndex).UsesComparisonTrack || mode ~= 1;
     end
     cases(c).Rows = rows;
 end
-tracked = find([rules.UsesComparisonTrack]);
-comparisonNames = strings(numel(tracked),1);
-for k = 1:numel(tracked)
-    rules(tracked(k)).ComparisonIndex = k;
-    comparisonNames(k) = "OutputComparison_" + string(k);
-end
+% Each rule has a scenario-specific selector, including equality-only rules.
+% Mode zero leaves the rule inactive until a matching output row sets it.
+comparisonNames = "OutputComparison_" + string((1:numel(rules)).');
 if ~isempty(comparisonNames)
     comparisonNames = string(matlab.lang.makeUniqueStrings(cellstr(comparisonNames), editorNames, namelengthmax));
     comparisonNames = comparisonNames(:);
@@ -872,8 +863,8 @@ for c = 1:numel(cases)
         end
         scenario = addElement(scenario, values, editorNames{k});
     end
-    for j = 1:numel(tracked)
-        rule = rules(tracked(j));
+    for j = 1:numel(rules)
+        rule = rules(j);
         busName = expectedNames(expectedPorts == rule.Port);
         updates = rows(string({rows.Type}) == "O" & [rows.Index] == rule.Port & string({rows.Signal}) == rule.Signal);
         track = comparisonTrack(updates, cases(c).DurationMs, busName, rule.Signal);
@@ -890,11 +881,7 @@ for k = 1:numel(rules)
     rule = rules(k);
     actual = actualSymbols(actualPorts == rule.Port) + "." + rule.Signal;
     expected = expectedSymbols(expectedPorts == rule.Port) + "." + rule.Signal;
-    if rule.ComparisonIndex == 0
-        lines(end+1,1) = verifyComparison(actual, "==", expected, rule.Scalar); %#ok<AGROW>
-        continue
-    end
-    mode = comparisonSymbols(rule.ComparisonIndex);
+    mode = comparisonSymbols(k);
     operators = ["==", ">", "<", "~="];
     codes = [1, 4];
     if rule.Ordered, codes = 1:4; end

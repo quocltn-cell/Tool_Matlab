@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.9.5] - 2026-12-01
+
+### Fixed
+- Verify only outputs specified by the active testcase scenario.
+
 ## [1.9.3] - 2026-12-01
 
 ### Fixed

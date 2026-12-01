@@ -6,7 +6,10 @@ harness = (root / 'createBusTestHarness.m').read_text()
 viewer = (root / 'testDataViewer.m').read_text()
 
 assert 'operators = ["==", ">", "<", "~="]' in harness
-assert 'comparisonSymbols(rule.ComparisonIndex)' in harness
+assert 'mode = comparisonSymbols(k);' in harness
+assert 'comparisonNames = "OutputComparison_" + string((1:numel(rules)).' in harness
+assert 'for j = 1:numel(rules)' in harness
+assert 'UsesComparisonTrack' not in harness and 'ComparisonIndex' not in harness
 assert 'comparisonPorts = editorOutputs(' in harness
 assert 'data = zeros(numel(time),1,\'uint8\')' in harness
 assert 'data(time >= rows(k).Time) = outputMode(rows(k))' in harness
