@@ -25,4 +25,11 @@ assert "formatElapsedHMS(toc(runMonitorStarted))" in s
 assert "sprintf('Elapsed: %.0f s'" not in s
 assert "whole = floor(double(secondsElapsed));" in fmt
 assert "text = sprintf('%02d:%02d:%02d',hours,minutes,secondsPart);" in fmt
+assert "settingCancelButton = uibutton(actions, 'Text', 'Cancel'" in s
+assert "runCancelButton = uibutton(testActions, 'Text', 'Cancel'" in s
+assert "formatElapsedHMS(toc(buildClock))" in s
+assert "onCleanup(@stopBuildClock)" in s
+assert "error('BusHarnessApp:Cancelled','Operation cancelled.')" in s
+assert "checkCancel();\n            setCancellable(false);\n            stage = 'replacing" in s
+assert "checkCancel();\n                setCancellable(false);\n                if ~isfile(tempReport)" in s
 print('PASS: footer, stage progress, errors/cancel and HH:MM:SS formatting')

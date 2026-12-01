@@ -1,7 +1,7 @@
 """Static regression checks for the single multi-sheet merge file."""
 from pathlib import Path
 src=(Path(__file__).resolve().parents[1]/'BusHarnessApp.m').read_text()
-assert 'mergedFile = writeMergedWorkbook(merged, selected, outputFolder, excel);' in src
+assert 'mergedFile = writeMergedWorkbook(merged, selected, outputFolder, excel, @checkCancel);' in src
 assert 'mergedPaths = string(mergedFile);' in src
 assert 'removeLegacyMergedWorkbooks(merged, outputFolder, mergedFile);' in src
 assert 'Testcases_Merged.xlsx' in src

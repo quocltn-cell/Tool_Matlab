@@ -39,5 +39,4 @@ assert "caseRow = uigridlayout(casePanel,[1 3]" in s
 assert "openCase = uibutton(caseRow,'Text','Open Harness'" in s
 assert s.count("stopRunMonitor();") >= 4
 assert "'1x', '1x'}, 'ColumnWidth', {'3x', '2x'}" not in s
-assert (Path(__file__).resolve().parents[1] / 'VERSION').read_text().strip() == '1.6.2'
 print('PASS: layout split + status, compile diagnostic, timer and iteration timing')

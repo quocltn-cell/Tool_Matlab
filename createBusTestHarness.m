@@ -1,4 +1,4 @@
-function info = createBusTestHarness(model, harnessName, excelFile, outputFolder, commonFiles, existingHarness)
+function info = createBusTestHarness(model, harnessName, excelFile, outputFolder, commonFiles, existingHarness, checkCancel)
 %CREATEBUSTESTHARNESS Create a standalone simulation model around a Model block.
 %   info = createBusTestHarness() opens a dialog for the model and Excel file.
 %   info = createBusTestHarness(model, "", excelFile) imports Excel without the UI.
@@ -17,6 +17,7 @@ arguments
     outputFolder (1,1) string = ""
     commonFiles string = ""
     existingHarness (1,1) string = ""
+    checkCancel (1,1) function_handle = @() []
 end
 
 toolVersion = simulinkTestingVersion();
@@ -29,8 +30,10 @@ if model == ""
 end
 cases = [];
 if any(excelFile(:) ~= "")
-    cases = readHarnessExcel(excelFile, commonFiles);
+    cases = readHarnessExcel(excelFile, commonFiles, strings(0,1), checkCancel);
 end
+
+checkCancel();
 
 % A MAT-only Reload must NEVER load/compile/query the referenced model:
 % it can already be part of the harness's Fast Restart compiled hierarchy.
@@ -39,7 +42,7 @@ if existingHarness ~= ""
     if isempty(sourceModelName)
         error('BusHarness:ModelName', 'Cannot identify the referenced model name.');
     end
-    info = reloadSignalEditor(sourceModelName, existingHarness, cases, excelFile, toolVersion);
+    info = reloadSignalEditor(sourceModelName, existingHarness, cases, excelFile, toolVersion, checkCancel);
     return
 end
 model = get_param(load_system(char(model)), 'Name');
@@ -97,6 +100,7 @@ try
     % Do not leave the harness at 'auto', because the Data viewer cursor
     % and runnable scheduling must use the same seconds/sample.
     sourceStep = resolveHarnessSampleTime(model);
+    checkCancel();
     set_param(harness, 'SolverType', 'Fixed-step', 'Solver', 'FixedStepDiscrete', ...
         'FixedStep', num2str(sourceStep,17));
     cut = add_block('simulink/Ports & Subsystems/Model', [harness '/Model Under Test'], ...
@@ -111,6 +115,7 @@ try
         set_param(harness, 'DataDictionary', dictionaryName);
     end
     [inputs, outputs] = inspectSourceModel(model, designData);
+    checkCancel();
     ports = get_param(cut, 'PortHandles');
     if numel(ports.Inport) ~= numel(inputs) || numel(ports.Outport) ~= numel(outputs)
         error('BusHarness:PortMapping', ...
@@ -137,7 +142,7 @@ try
     if ~isempty(cases)
         [scenarioData, scenarioLabels, scenarioNames, expectedNames, expectedTypes, ...
             expectedModelPorts, verifyRules] = ...
-            buildExcelScenarios(cases, inputs, outputs, busInputs, dictionary, designData, sourceStep);
+            buildExcelScenarios(cases, inputs, outputs, busInputs, dictionary, designData, sourceStep, checkCancel);
     else
         scenarioNames = matlab.lang.makeUniqueStrings(cellstr(inputNames(busInputs)));
         Scenario = Simulink.SimulationData.Dataset;
@@ -152,6 +157,7 @@ try
             scenarioLabels = "Scenario";
         end
     end
+    checkCancel();
     editorTypes = [inputTypes(busInputs); expectedTypes(:)];
     assessment = [harness '/Test Assessment'];
     set_param(harness, 'Description', ...
@@ -228,7 +234,9 @@ try
             set_param(harness, 'StopTime', num2str(finalTime, 17));
         end
     end
+    checkCancel();
     set_param(harness, 'SimulationCommand', 'update');
+    checkCancel();
     save_system(harness, harnessFile);
 catch failure
     if created
@@ -273,7 +281,7 @@ if isfile(file)
 end
 end
 
-function info = reloadSignalEditor(model, harnessFile, cases, excelFile, toolVersion)
+function info = reloadSignalEditor(model, harnessFile, cases, excelFile, toolVersion, checkCancel)
 if isempty(cases) || ~isfile(harnessFile)
     error('BusHarness:Reload', 'Reload requires test cases and an existing harness file.');
 end
@@ -332,7 +340,7 @@ if ~isfield(previous, oldScenario)
     error('BusHarness:Reload', 'The saved Signal Editor scenario "%s" is missing.', oldScenario);
 end
 [scenarioData, labels] = rebuildExistingMatScenarios(cases, matFile, previous.(oldScenario), ...
-    str2double(get_param(harness, 'FixedStep')));
+    str2double(get_param(harness, 'FixedStep')), checkCancel);
 % Upsert selected Excel test cases by Signal Editor scenario name.
 % Keep every unselected existing scenario untouched. A selected existing
 % scenario is replaced with new Excel data; a selected new scenario is added.
@@ -346,6 +354,7 @@ selectedScenarioNames = labels(:);
 % layout changes require a harness rebuild (and potentially recompilation).
 compatibility = validateScenarioUpdate(string(matFile), scenarioData);
 for k = 1:numel(previousScenarioNames)
+    checkCancel();
     name = char(previousScenarioNames(k));
     if ~ismember(string(name), selectedScenarioNames)
         stored = load(matFile, name);
@@ -369,6 +378,7 @@ savedNames = string({checkSaved(savedMask).name});
 if ~all(ismember(labels, savedNames))
     error('BusHarness:StagedMAT', 'Staged MAT is missing one or more scenarios. Original MAT was not changed.');
 end
+checkCancel();
 matBackup = [tempname(folder) '.mat'];
 backupReloadFile(matFile, matBackup);
 try
@@ -416,7 +426,7 @@ info = struct('ToolVersion', toolVersion, 'Harness', harness, 'HarnessFile', har
     'AddedScenarios', compatibility.Added, 'UpdatedScenarios', compatibility.Updated);
 end
 
-function [updates, labels] = rebuildExistingMatScenarios(cases, matFile, template, fixedStep)
+function [updates, labels] = rebuildExistingMatScenarios(cases, matFile, template, fixedStep, checkCancel)
 %REBUILDEXISTINGMATSCENARIOS Pure MAT/Excel data path: no model compilation.
 % The saved Dataset is the authoritative port/bus schema for MAT-only reload.
 % An unknown or ambiguous port/leaf is a structural change; reject it before
@@ -424,6 +434,7 @@ function [updates, labels] = rebuildExistingMatScenarios(cases, matFile, templat
 labels = harnessScenarioNames(string({cases.Name}));
 updates = struct;
 for c = 1:numel(cases)
+    checkCancel();
     name = char(labels(c));
     saved = load(matFile, name);
     if ~isfield(saved, name)
@@ -673,12 +684,13 @@ end
 end
 
 function [scenarioData, labels, editorNames, expectedNames, expectedTypes, ...
-        expectedPorts, rules] = buildExcelScenarios(cases, inputs, outputs, busInputs, dictionary, designData, fixedStep)
+        expectedPorts, rules] = buildExcelScenarios(cases, inputs, outputs, busInputs, dictionary, designData, fixedStep, checkCancel)
 expectedPorts = [];
 inputPort = false(numel(inputs),1);
 inputPort(busInputs) = true;
 outputPort = startsWith(reshape(string({outputs.Type}), [], 1), "Bus:");
 for c = 1:numel(cases)
+    checkCancel();
     rows = cases(c).Rows;
     for k = 1:numel(rows)
         if rows(k).Type == "I"
@@ -708,6 +720,7 @@ end
 rules = struct('Port', {}, 'Signal', {}, 'Scalar', {});
 ruleKeys = strings(0,1);
 for c = 1:numel(cases)
+    checkCancel();
     rows = cases(c).Rows;
     for k = reshape(find([rows.Type] == "O"), 1, [])
         outputIndex = find(expectedPorts == rows(k).Index, 1);
@@ -724,6 +737,7 @@ end
 labels = harnessScenarioNames(string({cases.Name}));
 scenarioData = struct;
 for c = 1:numel(cases)
+    checkCancel();
     rows = cases(c).Rows;
     time = testcaseFormulaTimeline([0; reshape([rows.Time], [], 1); ...
         cases(c).DurationMs / 1000], rows, fixedStep);

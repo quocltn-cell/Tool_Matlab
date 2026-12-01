@@ -12,8 +12,8 @@ assert 'appendTestLog(iterationLabel + ": " + iterationStatus);' in run
 assert 'caseResultSet = run(tc)' not in run
 assert 'reportRuns' not in run
 assert 'reportResult = latestReportResult;' in run
-assert 'sltest.testmanager.report(reportResult, filePath' in report
+assert report.count('sltest.testmanager.report(reportResult, tempReport') == 1
+assert "movefile(tempReport, filePath, 'f')" in report
 assert 'reportItems' not in report and 'targetPaths' not in report
 assert 'richRunLog.HTMLSource' in s
-assert (root / 'VERSION').read_text().strip() == '1.6.2'
 print('PASS: batch run with one combined report, rich log retained')

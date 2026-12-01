@@ -1,4 +1,10 @@
-# Simulink Testing v1.6.2
+# Simulink Testing v1.7.0
+
+## v1.7.0 — Build elapsed time and Cancel
+
+- **Setting** shows build time in `HH:MM:SS`. Cancel stops Build Harness, Load Testcase to Harness or Reload Testcase at the next safe checkpoint.
+- **Run Test** provides Cancel for Build Test and Run Test. The report dialog can also cancel export before the new report replaces an existing file.
+- During a test run, the app requests a stop on the active harness simulation. MATLAB may defer the callback during a synchronous compile, simulation or report export. If the batch is cancelled, the app skips publishing its results.
 
 ## v1.6.2 — Restore batch Run Test and single combined report
 

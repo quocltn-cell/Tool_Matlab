@@ -10,7 +10,7 @@ structural=s.split('    function loadTestcaseToHarness(~, ~)',1)[1].split('    f
 assert "'DefaultOption','Cancel'" in structural
 assert 'processHarness(false, true);' in structural
 assert 'selected = excelNames(ismember(availableNames,currentMatNames));' in s
-assert 'createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness)' in s
+assert 'createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness, @checkCancel)' in s
 assert 'compatibility = validateScenarioUpdate(string(matFile), scenarioData)' in h
 assert 'set_param(editor' not in h.split('function info = reloadSignalEditor',1)[1].split('function backupReloadFile',1)[0]
 print('PASS: Excel Reload updates only existing MAT scenarios, leaves FR/model params alone')

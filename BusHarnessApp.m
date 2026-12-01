@@ -18,6 +18,10 @@ runMonitorRunning = false;
 runMonitorCompileEvents = strings(0,1);
 progressActive = false;
 progressTask = '';
+cancelRequested = false;
+cancelEnabled = false;
+buildClock = [];
+buildTimer = [];
 runHierarchy = struct('Models', strings(0,1), 'Blocks', strings(0,1), 'Available', false, 'Diagnostic', '');
 runConfirmedCompileCount = NaN;
 % The latest Test Manager result is valid only for this open project/run.
@@ -90,12 +94,14 @@ pendingList = uitable(pendingGrid, 'Data', emptyTestcaseTable(), ...
     'CellEditCallback', @pendingSelectionChanged);
 
 results = uipanel(logSplit, 'Title', 'Build Log' , 'FontWeight', 'bold');
-resultsGrid = uigridlayout(results, [1 1], 'Padding', [10 6 10 10]);
+resultsGrid = uigridlayout(results, [2 1], 'RowHeight', {22, '1x'}, 'Padding', [10 6 10 10]);
+buildElapsedLabel = uilabel(resultsGrid, 'Text', 'Build elapsed: 00:00:00', ...
+    'FontWeight', 'bold', 'FontColor', navy);
 buildLogArea = uitextarea(resultsGrid, 'Editable', 'off', ...
     'Value', {'Ready to build a harness.'});
 
-actions = uigridlayout(workspace, [1 5], ...
-    'ColumnWidth', {'1x', 126, 131, 194, 125}, ...
+actions = uigridlayout(workspace, [1 6], ...
+    'ColumnWidth', {'1x', 126, 131, 194, 125, 80}, ...
     'Padding', [0 0 0 0], 'ColumnSpacing', 8, 'BackgroundColor', paper);
 statusLabel = uilabel(actions, 'Text', 'Ready', 'FontColor', muted);
 openButton = uibutton(actions, 'Text', 'Open Harness', ...
@@ -109,6 +115,9 @@ reloadButton = uibutton(actions, 'Text', 'Load Testcase to Harness', 'Enable', '
     'ButtonPushedFcn', @loadTestcaseToHarness);
 buildButton = uibutton(actions, 'Text', 'Build Harness', 'BackgroundColor', blue, ...
     'FontColor', [1 1 1], 'FontWeight', 'bold', 'ButtonPushedFcn', @(~, ~) processHarness(false));
+settingCancelButton = uibutton(actions, 'Text', 'Cancel', 'Enable', 'off', ...
+    'ButtonPushedFcn', @requestCancel);
+settingCancelButton.Layout.Column = 6;
 
 welcome = uigridlayout(layout, [3 5], 'RowHeight', {'1x', 44, '1x'}, ...
     'ColumnWidth', {'1x', 166, 32, 174, '1x'}, 'ColumnSpacing', 0, ...
@@ -131,8 +140,8 @@ openWelcome.Layout.Column = 4;
 testLayout = uigridlayout(testTab, [4 3], ...
     'RowHeight', {30, '1x', 8, '1x'}, 'ColumnWidth', {'3x', 8, '2x'}, ...
     'Padding', [12 12 12 12], 'RowSpacing', 10, 'BackgroundColor', paper);
-testActions = uigridlayout(testLayout, [1 4], ...
-    'ColumnWidth', {94, 94, 0, '1x'}, 'Padding', [0 0 0 0], ...
+testActions = uigridlayout(testLayout, [1 5], ...
+    'ColumnWidth', {94, 94, 0, 80, '1x'}, 'Padding', [0 0 0 0], ...
     'ColumnSpacing', 6);
 testActions.Layout.Row = 1;
 testActions.Layout.Column = [1 3];
@@ -145,6 +154,8 @@ buildTestButton = uibutton(testActions, 'Text', 'Build Test', 'Enable', 'off', .
 genReportButton = uibutton(testActions, 'Text', 'Gen Report', 'Visible', 'off', ...
     'Enable', 'off', 'ButtonPushedFcn', @openReportDialog, ...
     'Tooltip', 'Configure and export the latest Test Manager results to project/output');
+runCancelButton = uibutton(testActions, 'Text', 'Cancel', 'Enable', 'off', ...
+    'ButtonPushedFcn', @requestCancel);
 testcases = uipanel(testLayout, 'Title', 'Imported Test Cases', 'FontWeight', 'bold');
 testcases.Layout.Row = [2 4];
 testcases.Layout.Column = 1;
@@ -450,6 +461,7 @@ renderRunLog();
         pendingList.Data = emptyTestcaseTable();
         stopRunMonitor();
         runStatusLabel.Text = 'Status: Ready';
+        buildElapsedLabel.Text = 'Build elapsed: 00:00:00';
         runElapsedLabel.Text = 'Elapsed: 00:00:00';
         runCompileLabel.Text = 'Compile: not measured';
         runMonitorStarted = [];
@@ -738,14 +750,18 @@ renderRunLog();
         % A lightweight Excel refresh automatically updates existing MAT
         % scenarios. Do not change the harness or create new scenarios here.
         if busy, return; end
+        setBusy(true);
+        cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
         beginProgress('Reload Testcase','Reading latest Excel data');
         try
+            checkCancel();
             if isempty(excelPaths)
                 error('BusHarnessApp:ExcelSelection', ...
                     'Add at least one testcase Excel file before reloading.');
             end
             [count, failureText] = readTestcaseNames();
             stepProgress(10,'Excel testcase list refreshed');
+            checkCancel();
             if strlength(failureText) > 0
                 error('BusHarnessApp:ExcelPreview', '%s', char(failureText));
             end
@@ -762,6 +778,12 @@ renderRunLog();
             % state. Checkbox selections are for full harness operations.
             processHarness(true, true);
         catch failure
+            if strcmp(failure.identifier,'BusHarnessApp:Cancelled')
+                finishProgress(false,'Cancelled');
+                buildLogArea.Value = {'Reload Testcase Cancelled'};
+                statusLabel.Text = 'Reload Testcase cancelled';
+                return
+            end
             finishProgress(false,'Reload Testcase failed');
             buildLogArea.Value = {'Reload Testcase Failed'; ...
                 ['Error: ' failure.message]};
@@ -941,7 +963,8 @@ renderRunLog();
         if nargin < 2
             updateAll = false;
         end
-        if busy
+        fromPreview = reload && updateAll;
+        if busy && ~fromPreview
             return
         end
         % Reset Build Log for each button press; no paths/version/debug text.
@@ -991,11 +1014,23 @@ renderRunLog();
         end
         total = numel(selected);
         buildLogArea.Value = {char(operation + " in progress...")};
+        if ~fromPreview
+            setBusy(true);
+            cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
+        end
         beginProgress(operation,'Validating project and testcase selection');
-        drawnow;
-        setBusy(true);
-        cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
+        if ~reload
+            buildClock = tic;
+            updateBuildClock();
+            buildTimer = timer('ExecutionMode','fixedSpacing','Period',1, ...
+                'TimerFcn',@(~,~) updateBuildClock());
+            start(buildTimer);
+            clockCleanup = onCleanup(@stopBuildClock); %#ok<NASGU>
+        end
+        mergedFile = '';
+        mergedBackup = '';
         try
+            checkCancel();
             if ~saveSelection()
                 error('BusHarnessApp:SaveSelection', 'Could not save the project selection.');
             end
@@ -1029,7 +1064,7 @@ renderRunLog();
                     'No existing harness found. Use Build Harness first.');
             end
             stepProgress(15,'Reading and validating Excel workbooks');
-            [allCases, merged] = readHarnessExcel(excel, commonPaths);
+            [allCases, merged] = readHarnessExcel(excel, commonPaths, strings(0,1), @checkCancel);
             allNames = reshape(string({allCases.Name}),[],1);
             if ~all(ismember(selected,allNames))
                 error('BusHarnessApp:ImportSelection', ...
@@ -1038,14 +1073,25 @@ renderRunLog();
             % Keep one predictable merged workbook for the whole project.
             % Each source sheet remains a separate worksheet in this file.
             stepProgress(35,'Merging selected testcases into one workbook');
-            mergedFile = writeMergedWorkbook(merged, selected, outputFolder, excel);
+            checkCancel();
+            previousMerge = fullfile(outputFolder,'Testcases_Merged.xlsx');
+            if any(strcmpi(excel(:), string(previousMerge)))
+                error('BusHarnessApp:MergedWorkbook', ...
+                    'Do not add the generated Testcases_Merged.xlsx as a testcase source.');
+            end
+            if isfile(previousMerge)
+                mergedBackup = [tempname(outputFolder) '.xlsx'];
+                copyfile(previousMerge, mergedBackup);
+            end
+            mergedFile = writeMergedWorkbook(merged, selected, outputFolder, excel, @checkCancel);
             mergedPaths = string(mergedFile);
             stepProgress(55,'Updating Signal Editor MAT / building harness');
             if reload
-                info = createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness);
+                info = createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness, @checkCancel);
             else
-                info = buildSingleHarness(model, mergedPaths, outputFolder);
+                info = buildSingleHarness(model, mergedPaths, outputFolder, @checkCancel);
             end
+            setCancellable(false);
             % Remove only files generated by the previous merge naming
             % scheme, and only after the harness/MAT operation succeeds.
             removeLegacyMergedWorkbooks(merged, outputFolder, mergedFile);
@@ -1102,8 +1148,29 @@ renderRunLog();
             dataViewer.clear();
             reportResult = [];
             updateReportButton();
+            removeTemp(mergedBackup);
             finishProgress(true,'Testcase operation completed');
         catch failure
+            if strcmp(failure.identifier,'BusHarnessApp:Cancelled') && isempty(failure.cause)
+                if ~isempty(mergedFile)
+                    if isempty(mergedBackup)
+                        removeTemp(mergedFile);
+                    else
+                        [restored, message] = movefile(mergedBackup, mergedFile, 'f');
+                        if ~restored
+                            finishProgress(false,'Cancelled — merge restore failed');
+                            buildLogArea.Value = {message; ['Merged workbook backup: ' mergedBackup]};
+                            return
+                        end
+                    end
+                end
+                removeTemp(mergedBackup);
+                finishProgress(false,'Cancelled');
+                buildLogArea.Value = {char(operation + " Cancelled")};
+                statusLabel.Text = char(operation + " cancelled");
+                return
+            end
+            removeTemp(mergedBackup);
             finishProgress(false,'Testcase operation failed');
             % Current implementation imports the selected testcases as one
             % atomic batch. On failure it does not claim partial successes.
@@ -1136,6 +1203,7 @@ renderRunLog();
         backupFiles = {};
         destination = '';
         newInstalled = false;
+        tf = [];
         try
             [harness, model, active, scenarios] = testHarnessScenarios(savedHarnessFile());
             scenarios = strtrim(string(scenarios(:)));
@@ -1195,6 +1263,7 @@ renderRunLog();
             end
             temporaryFile = fullfile(tempFolder, [model '_Tests.mldatx']);
             stepProgress(20,'Creating Test Manager test file');
+            checkCancel();
             stage = 'creating temporary Test Manager file';
             tf = sltest.testmanager.TestFile(temporaryFile);
             stage = 'removing default Test Manager suite';
@@ -1203,6 +1272,7 @@ renderRunLog();
                 remove(initialSuites(k));
             end
             stepProgress(40,'Creating test suite and iterations');
+            checkCancel();
             stage = 'creating test suite';
             suite = createTestSuite(tf, [model '_TestSuite']);
             stage = 'creating simulation test case';
@@ -1211,6 +1281,7 @@ renderRunLog();
             setProperty(tc, 'Model', harness, 'SimulationMode', 'Normal', ...
                 'UseSignalEditorScenarios', true, 'SignalEditorScenario', char(active));
             for k = 1:numel(scenarios)
+                checkCancel();
                 scenario = scenarios(k);
                 stage = ['adding iteration "' char(scenario) '"'];
                 iteration = sltestiteration;
@@ -1218,16 +1289,20 @@ renderRunLog();
                 addIteration(tc, iteration, char(scenario));
             end
             stepProgress(65,'Saving and checking Test Manager file');
+            checkCancel();
             stage = 'saving temporary Test Manager file';
             saveToFile(tf);
             % Close the temporary Test Manager handle after saving. This
             % prevents MATLAB from keeping the temporary pathname active.
             close(tf);
+            tf = [];
             if ~isfile(temporaryFile)
                 error('BusHarnessApp:MissingTestFile', ...
                     'The temporary Test Manager file was not saved.');
             end
             stepProgress(80,'Installing Test Manager file');
+            checkCancel();
+            setCancellable(false);
             stage = 'replacing existing Test Manager file';
             backupFolder = tempname;
             [ok, message] = mkdir(backupFolder);
@@ -1282,35 +1357,47 @@ renderRunLog();
                 sprintf('Test iterations created: %d', numel(scenarios))};
             renderRunLog();
         catch failure
-            finishProgress(false,'Build Test failed: ' + string(stage));
-            % Restore the exact previous MLDATX files if replacement or
-            % project-metadata saving fails. Do not silently lose backups.
-            restorationErrors = {};
-            if newInstalled && isfile(destination)
+            if ~isempty(tf)
                 try
-                    delete(destination);
-                catch rollbackError
-                    restorationErrors{end+1} = rollbackError.message; %#ok<AGROW>
+                    close(tf);
+                catch
                 end
             end
-            for k = 1:numel(backupFiles)
-                if isfile(backupFiles{k})
-                    [ok, message] = movefile(backupFiles{k}, originalFiles{k});
-                    if ~ok
-                        restorationErrors{end+1} = message; %#ok<AGROW>
+            if strcmp(failure.identifier,'BusHarnessApp:Cancelled')
+                finishProgress(false,'Cancelled');
+                testMessages.Value = {'Build Test Cancelled'};
+                renderRunLog();
+            else
+                finishProgress(false,'Build Test failed: ' + string(stage));
+                % Restore the exact previous MLDATX files if replacement or
+                % project-metadata saving fails. Do not silently lose backups.
+                restorationErrors = {};
+                if newInstalled && isfile(destination)
+                    try
+                        delete(destination);
+                    catch rollbackError
+                        restorationErrors{end+1} = rollbackError.message; %#ok<AGROW>
                     end
                 end
+                for k = 1:numel(backupFiles)
+                    if isfile(backupFiles{k})
+                        [ok, message] = movefile(backupFiles{k}, originalFiles{k});
+                        if ~ok
+                            restorationErrors{end+1} = message; %#ok<AGROW>
+                        end
+                    end
+                end
+                if ~isempty(backupFolder) && isfolder(backupFolder) && isempty(restorationErrors)
+                    rmdir(backupFolder, 's');
+                end
+                lines = {'Build Test Failed'; ['Step: ' stage]; ['Error: ' failure.message]};
+                if ~isempty(restorationErrors)
+                    lines{end+1} = ['Restore warning: ' strjoin(restorationErrors, '; ')];
+                    lines{end+1} = ['Backup folder: ' backupFolder];
+                end
+                testMessages.Value = lines;
+                renderRunLog();
             end
-            if ~isempty(backupFolder) && isfolder(backupFolder) && isempty(restorationErrors)
-                rmdir(backupFolder, 's');
-            end
-            lines = {'Build Test Failed'; ['Step: ' stage]; ['Error: ' failure.message]};
-            if ~isempty(restorationErrors)
-                lines{end+1} = ['Restore warning: ' strjoin(restorationErrors, '; ')];
-                lines{end+1} = ['Backup folder: ' backupFolder];
-            end
-            testMessages.Value = lines;
-            renderRunLog();
         end
         if ~isempty(tempFolder) && isfolder(tempFolder)
             try
@@ -1345,6 +1432,7 @@ renderRunLog();
         runMonitorStarted = tic;
         drawnow;
         try
+            checkCancel();
             [harness, model, ~, scenarios] = testHarnessScenarios(savedHarnessFile());
             runMonitorHarness = char(harness);
             % Discover all reference levels BEFORE Test Manager runs.
@@ -1389,6 +1477,7 @@ renderRunLog();
             % applied by Test Manager iterations; this preflight does not
             % claim compilation reuse across independent run(tc) calls.
             stepProgress(15,'Checking MAT scenarios and iterations');
+            checkCancel();
             verifyHarnessMatBeforeRun(savedHarnessFile(), selected);
             if logical(fastRestart.Value)
                 appendTestLog("Smart Fast Restart: MAT scenarios verified; " + ...
@@ -1417,6 +1506,7 @@ renderRunLog();
                     string(outputConfigureError.message));
             end
             stepProgress(30,'Configuring Test Manager and Fast Restart');
+            checkCancel();
             applyRunSettings(tf, tc, harness);
             wasEnabled = false(size(iterations));
             for k = 1:numel(iterations)
@@ -1436,11 +1526,13 @@ renderRunLog();
             drawnow;
             setRunStatus('Running');
             stepProgress(40,'Running Test Manager (duration not measurable by API)');
+            checkCancel();
             startRunMonitor(harness);
             % TestCase.run is synchronous. Timer callbacks can be delayed
             % while MATLAB is busy; the final elapsed time is authoritative.
             result = run(tc);
             stepProgress(75,'Test Manager finished; processing results');
+            checkCancel();
             stopRunMonitor();
             runActiveLabel.Text = 'Testcase Running: Completed';
             setRunStatus('Processing results');
@@ -1457,6 +1549,7 @@ renderRunLog();
             for k = 1:numel(result)
                 details = getIterationResults(result(k));
                 for j = 1:numel(details)
+                    checkCancel();
                     % TestIterationResult.Name is supported across releases.
                     iterationLabel = string(details(j).Name);
                     if strlength(strtrim(iterationLabel)) == 0
@@ -1544,6 +1637,8 @@ renderRunLog();
             % Keep compile hierarchy information in the monitor header / startup
             % diagnostics, not in the end-of-run testcase summary.
             % Only completed runs have reportable Test Manager results.
+            checkCancel();
+            setCancellable(false);
             if processedCount > 0
                 reportResult = latestReportResult;
             end
@@ -1583,6 +1678,15 @@ renderRunLog();
                 appendTestLog("Data viewer: " + string(dataFailure.message));
             end
         catch failure
+            if cancelRequested
+                stopRunMonitor();
+                testMessages.Value = {'Run Test Cancelled'};
+                runActiveLabel.Text = 'Testcase Running: Cancelled';
+                setRunStatus('Cancelled');
+                renderRunLog();
+                finishProgress(false,'Cancelled');
+                return
+            end
             finishProgress(false,'Run Test failed');
             stopRunMonitor();
             runActiveLabel.Text = 'Testcase Running: Error';
@@ -1666,6 +1770,12 @@ renderRunLog();
         try
             [~,name] = fileparts(runMonitorHarness);
             state = char(get_param(name,'SimulationStatus'));
+            if cancelRequested
+                if any(strcmpi(state,{'running','paused','restarting'}))
+                    set_param(name,'SimulationCommand','stop');
+                end
+                return
+            end
             if ~strcmpi(state,runMonitorLastState)
                 runMonitorLastState = state;
                 % State transitions still drive status/compile tracking,
@@ -1777,9 +1887,9 @@ renderRunLog();
         genReportButton.Visible = matlab.lang.OnOffSwitchState(available);
         genReportButton.Enable = matlab.lang.OnOffSwitchState(available && ~busy);
         if available
-            testActions.ColumnWidth = {94, 94, 110, '1x'};
+            testActions.ColumnWidth = {94, 94, 110, 80, '1x'};
         else
-            testActions.ColumnWidth = {94, 94, 0, '1x'};
+            testActions.ColumnWidth = {94, 94, 0, 80, '1x'};
         end
     end
 
@@ -1828,9 +1938,18 @@ renderRunLog();
         uibutton(buttons, 'Text', 'Open Test Manager', ...
             'ButtonPushedFcn', @(~,~) sltest.testmanager.view);
         uibutton(buttons, 'Text', 'Cancel', ...
-            'ButtonPushedFcn', @(~,~) delete(dlg));
+            'ButtonPushedFcn', @cancelReport);
+        dlg.CloseRequestFcn = @cancelReport;
         uibutton(buttons, 'Text', 'Generate', 'BackgroundColor', blue, ...
             'FontColor', [1 1 1], 'ButtonPushedFcn', @generateReport);
+
+        function cancelReport(~, ~)
+            if busy
+                requestCancel([], []);
+            else
+                delete(dlg);
+            end
+        end
 
         function generateReport(~, ~)
             if busy || isempty(reportResult) || ~isvalid(dlg)
@@ -1862,8 +1981,12 @@ renderRunLog();
             beginProgress('Gen Report','Exporting Test Manager report');
             setBusy(true);
             restoreBusy = onCleanup(@() setBusy(false)); %#ok<NASGU>
+            tempReport = [tempname(destinationFolder) ext];
+            reportCleanup = onCleanup(@() removeTemp(tempReport)); %#ok<NASGU>
+            openAfterExport = logical(launchReport.Value);
             try
-                sltest.testmanager.report(reportResult, filePath, ...
+                checkCancel();
+                sltest.testmanager.report(reportResult, tempReport, ...
                     'IncludeTestResults', idx, ...
                     'Title', char(titleField.Value), ...
                     'Author', char(authorField.Value), ...
@@ -1871,15 +1994,38 @@ renderRunLog();
                     'IncludeComparisonSignalPlots', logical(comparisonPlots.Value), ...
                     'IncludeErrorMessages', logical(errorMessages.Value), ...
                     'IncludeCoverageResult', logical(coverageResults.Value), ...
-                    'LaunchReport', logical(launchReport.Value));
-                if ~isfile(filePath)
+                    'LaunchReport', false);
+                checkCancel();
+                setCancellable(false);
+                if ~isfile(tempReport)
                     error('BusHarnessApp:MissingReport', ...
                         'Test Manager did not produce the expected report file.');
+                end
+                [installed, message] = movefile(tempReport, filePath, 'f');
+                if ~installed
+                    error('BusHarnessApp:InstallReport','%s',message);
                 end
                 finishProgress(true,'Report saved');
                 appendTestLog('Gen Report Successful: ' + string(filePath));
                 delete(dlg);
+                if openAfterExport
+                    try
+                        if ispc
+                            winopen(filePath);
+                        else
+                            open(filePath);
+                        end
+                    catch openError
+                        appendTestLog("Report saved. Could not open: " + string(openError.message));
+                    end
+                end
             catch reportError
+                if strcmp(reportError.identifier,'BusHarnessApp:Cancelled')
+                    finishProgress(false,'Cancelled');
+                    appendTestLog('Gen Report Cancelled');
+                    delete(dlg);
+                    return
+                end
                 finishProgress(false,'Report export failed');
                 appendTestLog("Gen Report Failed: " + string(reportError.message));
                 uialert(dlg, reportError.message, 'Gen Report Failed');
@@ -2018,7 +2164,49 @@ renderRunLog();
         % no granular callback, so do not claim percentage within a stage.
         progressTask = char(string(operation));
         progressActive = true;
+        setCancellable(true);
         stepProgress(0,description);
+    end
+
+    function requestCancel(~, ~)
+        if ~busy || ~cancelEnabled || cancelRequested, return; end
+        cancelRequested = true;
+        setCancellable(false);
+        stepProgress(progressBar.Value,'Cancelling at the next safe point…');
+        if runMonitorRunning
+            setRunStatus('Cancelling');
+            updateRunMonitor();
+        end
+    end
+
+    function checkCancel()
+        drawnow;
+        if cancelRequested
+            error('BusHarnessApp:Cancelled','Operation cancelled.');
+        end
+    end
+
+    function setCancellable(enabled)
+        cancelEnabled = enabled;
+        settingTask = any(strcmp(progressTask, ...
+            {'Build Harness','Reload Testcase','Load Testcase to Harness'}));
+        settingCancelButton.Enable = matlab.lang.OnOffSwitchState(enabled && settingTask);
+        runCancelButton.Enable = matlab.lang.OnOffSwitchState(enabled && ~settingTask);
+    end
+
+    function updateBuildClock()
+        if ~isempty(buildClock) && isgraphics(buildElapsedLabel)
+            buildElapsedLabel.Text = sprintf('Build elapsed: %s',formatElapsedHMS(toc(buildClock)));
+        end
+    end
+
+    function stopBuildClock()
+        updateBuildClock();
+        if ~isempty(buildTimer)
+            delete(buildTimer);
+            buildTimer = [];
+        end
+        buildClock = [];
     end
 
     function stepProgress(percent,description)
@@ -2033,6 +2221,7 @@ renderRunLog();
     function finishProgress(succeeded,description)
         if ~progressActive, return; end
         progressActive = false;
+        setCancellable(false);
         if succeeded
             stepProgress(100,description);
         else
@@ -2046,6 +2235,7 @@ renderRunLog();
             finishProgress(false,'Stopped before completion');
         end
         busy = value;
+        cancelRequested = false;
         enabled = matlab.lang.OnOffSwitchState(~value);
         modelField.Enable = enabled;
         excelList.Enable = enabled;
@@ -2186,7 +2376,7 @@ renderRunLog();
     end
 end
 
-function info = buildSingleHarness(modelFile, excelPaths, inputFolder)
+function info = buildSingleHarness(modelFile, excelPaths, inputFolder, checkCancel)
 %BUILDSINGLEHARNESS Keep only <Model>_Harness for the selected source model.
 % Protect old .slx/.mdl and matching Signal Editor .mat files until the
 % replacement was successfully generated. Do not touch unrelated models.
@@ -2267,7 +2457,7 @@ try
     end
     % Force the stable base name. Unlike auto-numbering, a collision is an error.
     buildStarted = true;
-    info = createBusTestHarness(modelFile,string(base),excelPaths,string(inputFolder),"","");
+    info = createBusTestHarness(modelFile,string(base),excelPaths,string(inputFolder),"","",checkCancel);
 catch failure
     % Remove any partial new model and MAT so the original can be restored.
     if buildStarted && bdIsLoaded(base)
@@ -2359,7 +2549,7 @@ end
 cells = cells(keep,:);
 end
 
-function file = writeMergedWorkbook(workbooks, selectedNames, folder, sourceFiles)
+function file = writeMergedWorkbook(workbooks, selectedNames, folder, sourceFiles, checkCancel)
 %WRITEMERGEDWORKBOOK One fixed multi-sheet Excel file per project.
 % Never append numeric suffixes on successive Build/Reload operations.
 file = fullfile(folder, 'Testcases_Merged.xlsx');
@@ -2371,6 +2561,7 @@ staged = [tempname(folder) '.xlsx'];
 cleanup = onCleanup(@() removeTemp(staged)); %#ok<NASGU>
 writtenSheets = 0;
 for k = 1:numel(workbooks)
+    checkCancel();
     group = workbooks(k);
     if isempty(group.Cases)
         continue
@@ -2405,6 +2596,7 @@ if writtenSheets == 0
     error('BusHarnessApp:MergedWorkbook', ...
         'No selected testcase sheet is available for merge.');
 end
+checkCancel();
 % Replace only once all worksheets have been written successfully.
 [ok, message] = movefile(staged, file, 'f');
 if ~ok

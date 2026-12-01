@@ -1,12 +1,13 @@
-function [cases, merged] = readHarnessExcel(files, commonFiles, selectedSheets)
+function [cases, merged] = readHarnessExcel(files, commonFiles, selectedSheets, checkCancel)
 %READHARNESSEXCEL Read ALL testcase sheets and identify duplicate names.
 % selectedSheets is optional; entries are <full-file-path> + newline + <sheet>.
 if nargin < 2, commonFiles = {}; end
-if nargin < 3, selectedSheets = strings(0,1); end
+if nargin < 3, if nargin < 4, checkCancel = @() []; end
+selectedSheets = strings(0,1); end
 selectedSheets = string(selectedSheets(:));
 commonFiles = reshape(string(commonFiles), 1, []);
 commonFiles = commonFiles(commonFiles ~= "");
-functions = readCommonFunctions(commonFiles);
+functions = readCommonFunctions(commonFiles, checkCancel);
 cases = struct('Name', {}, 'Rows', {}, 'DurationMs', {}, 'FirstRow', {}, 'LastRow', {});
 merged = struct('Source', {}, 'Sheet', {}, 'Cells', {}, 'Cases', {});
 locations = strings(0,1);
@@ -19,6 +20,7 @@ for file = reshape(string(files), 1, [])
         error('BusHarness:ExcelImport', 'Excel file "%s": %s', char(file), failure.message);
     end
     for sheet = sheets
+        checkCancel();
         if ~isempty(selectedSheets) && ~any(selectedSheets == file + newline + sheet)
             continue
         end
@@ -60,11 +62,12 @@ for file = reshape(string(files), 1, [])
 end
 end
 
-function functions = readCommonFunctions(files)
+function functions = readCommonFunctions(files, checkCancel)
 functions = struct('Name', {}, 'Key', {}, 'Rows', {}, 'Headers', {});
 for file = files
     found = false;
     for sheet = reshape(sheetnames(file), 1, [])
+        checkCancel();
         cells = readcell(file, 'Sheet', sheet, 'Range', 'A1');
         headers = normalizedHeaders(cells);
         if ~any(headers == "functioncommon")
