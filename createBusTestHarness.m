@@ -128,8 +128,21 @@ try
     inputBus = startsWith(inputTypes, "Bus:");
     outputBus = startsWith(outputTypes, "Bus:");
     runnable = reshape([inputs.Runnable], [], 1);
-    busInputs = find(inputBus);
-    dataInputs = find(~inputBus & ~runnable);
+    feedbackOutputs = matchFeedbackOutputs(inputs, outputs);
+    feedback = feedbackOutputs ~= 0;
+    busInputs = find(inputBus & ~feedback);
+    dataInputs = find(~inputBus & ~runnable & ~feedback);
+    if any(feedback)
+        % Include unambiguous bus aliases used by existing Excel workbooks.
+        feedbackNames = [reshape(string({inputs(feedback).PortName}),[],1); inputNames(feedback); ...
+            strtrim(extractAfter(inputTypes(feedback & inputBus), "Bus:"))];
+        externalNames = [reshape(string({inputs(~feedback).PortName}),[],1); inputNames(~feedback); ...
+            strtrim(extractAfter(inputTypes(~feedback & inputBus), "Bus:"))];
+        feedbackNames = setdiff(feedbackNames, externalNames);
+        cases = omitFeedbackInputs(cases, feedbackNames);
+        set_param(harness, 'UserData', struct('FeedbackInputNames',feedbackNames), ...
+            'UserDataPersistent', 'on');
+    end
 
     editorPath = '';
     editorOutputs = [];
@@ -236,6 +249,18 @@ try
         sourceY = sourceY + 45;
     end
 
+    for k = reshape(find(feedback),1,[])
+        checkCancel();
+        delay = add_block('simulink/Discrete/Unit Delay', ...
+            sprintf('%s/FeedbackDelay_%d', harness, k), ...
+            'Orientation', 'left', 'Position', [445 sourceY 495 sourceY+30], ...
+            'SampleTime', '-1', 'InitialCondition', '0');
+        delayPorts = get_param(delay, 'PortHandles');
+        add_line(harness, ports.Outport(feedbackOutputs(k)), delayPorts.Inport, 'autorouting', 'on');
+        add_line(harness, delayPorts.Outport, ports.Inport(k), 'autorouting', 'on');
+        sourceY = sourceY + 50;
+    end
+
     if ~isempty(cases)
         allRows = vertcat(cases.Rows);
         finalTime = max([allRows.Time, [cases.DurationMs] / 1000]);
@@ -288,6 +313,35 @@ if isfile(file)
     catch failure
         warning('BusHarness:ReloadBackupCleanup', '%s', failure.message);
     end
+end
+end
+
+function outputIndices = matchFeedbackOutputs(inputs, outputs)
+outputIndices = zeros(numel(inputs),1);
+names = string({outputs.PortName});
+for k = 1:numel(inputs)
+    name = inputs(k).PortName;
+    if inputs(k).Runnable || ~endsWith(name, "_inp") || strlength(name) <= 4
+        continue
+    end
+    outputName = extractBefore(name, strlength(name)-3);
+    matches = find(names == outputName);
+    if numel(matches) > 1
+        error('BusHarness:FeedbackPort', 'Input "%s" matches multiple output ports named "%s".', ...
+            char(name), char(outputName));
+    end
+    if isscalar(matches)
+        outputIndices(k) = matches;
+    end
+end
+end
+
+function cases = omitFeedbackInputs(cases, names)
+for k = 1:numel(cases)
+    rows = cases(k).Rows;
+    if isempty(rows), continue; end
+    omitted = [rows.Type] == "I" & ismember([rows.Bus], names);
+    cases(k).Rows = rows(~omitted);
 end
 end
 
@@ -348,6 +402,10 @@ end
 previous = load(matFile, oldScenario);
 if ~isfield(previous, oldScenario)
     error('BusHarness:Reload', 'The saved Signal Editor scenario "%s" is missing.', oldScenario);
+end
+metadata = get_param(harness, 'UserData');
+if isstruct(metadata) && isscalar(metadata) && isfield(metadata, 'FeedbackInputNames')
+    cases = omitFeedbackInputs(cases, metadata.FeedbackInputNames);
 end
 [scenarioData, labels] = rebuildExistingMatScenarios(cases, matFile, previous.(oldScenario), ...
     str2double(get_param(harness, 'FixedStep')), checkCancel);
@@ -755,7 +813,7 @@ ruleKeys = strings(0,1);
 for c = 1:numel(cases)
     checkCancel();
     rows = cases(c).Rows;
-    for k = reshape(find([rows.Type] == "O"), 1, [])
+    for k = reshape(find(string({rows.Type}) == "O"), 1, [])
         outputIndex = find(expectedPorts == rows(k).Index, 1);
         [rows(k).Signal, sample] = validateExcelSignal(rows(k), ground{numel(busInputs)+outputIndex});
         key = string(rows(k).Index) + ":" + rows(k).Signal;
@@ -797,10 +855,10 @@ for c = 1:numel(cases)
     scenario = Simulink.SimulationData.Dataset;
     for k = 1:numel(allPorts)
         if k <= numel(busInputs)
-            updates = rows([rows.Type] == "I" & [rows.Index] == busInputs(k));
+            updates = rows(string({rows.Type}) == "I" & [rows.Index] == busInputs(k));
         else
             index = expectedPorts(k-numel(busInputs));
-            updates = rows([rows.Type] == "O" & [rows.Index] == index);
+            updates = rows(string({rows.Type}) == "O" & [rows.Index] == index);
         end
         for n = 1:numel(updates)
             updates(n).Signal = validateExcelSignal(updates(n), ground{k});
@@ -816,7 +874,7 @@ for c = 1:numel(cases)
     for j = 1:numel(tracked)
         rule = rules(tracked(j));
         busName = expectedNames(expectedPorts == rule.Port);
-        updates = rows([rows.Type] == "O" & [rows.Index] == rule.Port & [rows.Signal] == rule.Signal);
+        updates = rows(string({rows.Type}) == "O" & [rows.Index] == rule.Port & string({rows.Signal}) == rule.Signal);
         track = comparisonTrack(updates, cases(c).DurationMs, busName, rule.Signal);
         scenario = addElement(scenario, track, char(comparisonNames(j)));
     end
@@ -1230,7 +1288,7 @@ outputs = inspectPorts(model, 'Outport', designData);
 end
 
 function ports = inspectPorts(model, direction, designData)
-template = struct('Name', "", 'Type', "", 'Block', '', ...
+template = struct('Name', "", 'PortName', "", 'Type', "", 'Block', '', ...
     'Runnable', false, 'Rate', [], 'Adapt', false);
 ports = repmat(template, 0, 1);
 isInput = strcmp(direction, 'Inport');
@@ -1261,6 +1319,8 @@ for index = 1:numel(blocks)
         port.Name = string(get_param(block, 'PortName'));
         path = string(model) + "/" + port.Name;
     end
+
+    port.PortName = port.Name;
 
     % The explicit runnable setting and compiled function-call type take
     % precedence over bus metadata and name matching.

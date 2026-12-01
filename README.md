@@ -1,4 +1,8 @@
-# Simulink Testing v1.8.0
+# Simulink Testing v1.9.0
+
+## v1.9.0 — Harness output feedback
+
+When a model has output `Output` and input `Output_inp`, Build Harness connects the output to the input through a Unit Delay with inherited sample time and initial value zero. It matches the actual model port names, including bus ports. The feedback input has no Signal Editor stimulus and its Excel input rows are ignored. Inputs without a matching output and function-call inputs follow their standard wiring.
 
 ## v1.8.0 — Expected output comparisons
 
