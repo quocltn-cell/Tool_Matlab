@@ -754,6 +754,7 @@ renderRunLog();
         cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
         beginProgress('Reload Testcase','Reading latest Excel data');
         try
+            releaseScope = preferHarnessRelease(fileparts(mfilename('fullpath'))); %#ok<NASGU>
             checkCancel();
             if isempty(excelPaths)
                 error('BusHarnessApp:ExcelSelection', ...
@@ -1030,6 +1031,8 @@ renderRunLog();
         mergedFile = '';
         mergedBackup = '';
         try
+            originalFolder = pwd;
+            releaseScope = preferHarnessRelease(fileparts(mfilename('fullpath'))); %#ok<NASGU>
             checkCancel();
             if ~saveSelection()
                 error('BusHarnessApp:SaveSelection', 'Could not save the project selection.');
@@ -1048,7 +1051,7 @@ renderRunLog();
             end
             requireHarnessFunction('createBusTestHarness',7);
             requireHarnessFunction('readHarnessExcel',4);
-            outputFolder = pwd;
+            outputFolder = originalFolder;
             if ~isempty(projectRoot)
                 outputFolder = fullfile(projectRoot, 'input');
                 if ~isfolder(outputFolder)
@@ -2389,6 +2392,43 @@ for k = 1:numel(failure.cause)
     lines = [lines; "  " + string(details)]; %#ok<AGROW>
 end
 lines = cellstr(lines);
+end
+
+function scope = preferHarnessRelease(toolFolder)
+% MATLAB searches the Current Folder before any addpath entry.
+originalFolder = pwd;
+originalPath = path;
+scope = onCleanup(@() restoreHarnessPath(originalFolder, originalPath, toolFolder));
+addpath(toolFolder, '-begin');
+if ~sameToolFolder(originalFolder, toolFolder)
+    bundled = dir(fullfile(toolFolder, '*.m'));
+    local = dir(fullfile(originalFolder, '*.m'));
+    bundledNames = string({bundled.name});
+    localNames = string({local.name});
+    if ispc
+        bundledNames = lower(bundledNames);
+        localNames = lower(localNames);
+    end
+    if any(ismember(localNames, bundledNames))
+        addpath(originalFolder, '-end');
+        cd(toolFolder);
+    end
+end
+end
+
+function restoreHarnessPath(originalFolder, originalPath, toolFolder)
+if sameToolFolder(pwd, toolFolder) && ~sameToolFolder(originalFolder, toolFolder)
+    cd(originalFolder);
+end
+path(originalPath);
+end
+
+function same = sameToolFolder(first, second)
+if ispc
+    same = strcmpi(first, second);
+else
+    same = strcmp(first, second);
+end
 end
 
 function requireHarnessFunction(name, argumentCount)
