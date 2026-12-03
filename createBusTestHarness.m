@@ -1,4 +1,4 @@
-function info = createBusTestHarness(model, harnessName, excelFile, outputFolder, commonFiles, existingHarness, checkCancel)
+function info = createBusTestHarness(model, harnessName, excelFile, outputFolder, commonFiles, existingHarness, checkCancel, preparedCases, beforeBuild)
 %CREATEBUSTESTHARNESS Create a standalone simulation model around a Model block.
 %   info = createBusTestHarness() opens a dialog for the model and Excel file.
 %   info = createBusTestHarness(model, "", excelFile) imports Excel without the UI.
@@ -18,6 +18,8 @@ arguments
     commonFiles string = ""
     existingHarness (1,1) string = ""
     checkCancel (1,1) function_handle = @() []
+    preparedCases struct = struct([])
+    beforeBuild (1,1) function_handle = @() []
 end
 
 toolVersion = simulinkTestingVersion();
@@ -28,8 +30,8 @@ if model == ""
         return
     end
 end
-cases = [];
-if any(excelFile(:) ~= "")
+cases = preparedCases;
+if isempty(cases) && any(excelFile(:) ~= "")
     cases = readHarnessExcel(excelFile, commonFiles, strings(0,1), checkCancel);
 end
 
@@ -74,18 +76,6 @@ else
     if ~isvarname(harness) || strcmp(harness, model)
         error('BusHarness:InvalidName', 'Choose a valid harness name distinct from the source model.');
     end
-    if harnessNameTaken(harness, outputFolder)
-        error('BusHarness:NameConflict', 'A model or input file for "%s" already exists.', harness);
-    end
-end
-% Names are reserved only by harness model files in the selected input folder.
-% A model left open in MATLAB after its .slx was deleted should not silently
-% force _2/_3. In that situation, ask the user to close the stale model.
-if bdIsLoaded(harness)
-    error('BusHarness:LoadedNameConflict', ...
-        ['The harness name "%s" is available in the input folder, but a model ' ...
-         'with this name is still loaded in MATLAB. Close that model ' ...
-         '(save changes first if needed) and retry Build Harness.'], harness);
 end
 harnessFile = fullfile(outputFolder, [harness '.slx']);
 matName = [harness '_Inputs.mat'];
@@ -94,17 +84,9 @@ matFile = fullfile(outputFolder, matName);
 created = false;
 wroteMat = false;
 try
-    new_system(harness, 'Model');
-    created = true;
-    % Match the fundamental fixed step of the referenced source model.
-    % Do not leave the harness at 'auto', because the Data viewer cursor
-    % and runnable scheduling must use the same seconds/sample.
+    % Resolve model-dependent Excel data before creating or replacing the harness.
     sourceStep = resolveHarnessSampleTime(model);
     checkCancel();
-    set_param(harness, 'SolverType', 'Fixed-step', 'Solver', 'FixedStepDiscrete', ...
-        'FixedStep', num2str(sourceStep,17));
-    cut = add_block('simulink/Ports & Subsystems/Model', [harness '/Model Under Test'], ...
-        'ModelName', model, 'Position', [385 100 565 260]);
 
     dictionaryName = get_param(model, 'DataDictionary');
     dictionary = [];
@@ -112,15 +94,9 @@ try
     if ~isempty(dictionaryName)
         dictionary = Simulink.data.dictionary.open(dictionaryName);
         designData = getSection(dictionary, 'Design Data');
-        set_param(harness, 'DataDictionary', dictionaryName);
     end
     [inputs, outputs] = inspectSourceModel(model, designData);
     checkCancel();
-    ports = get_param(cut, 'PortHandles');
-    if numel(ports.Inport) ~= numel(inputs) || numel(ports.Outport) ~= numel(outputs)
-        error('BusHarness:PortMapping', ...
-            'Root data/function-call ports do not match the Model block interface.');
-    end
     inputNames = reshape(string({inputs.Name}), [], 1);
     inputTypes = reshape(string({inputs.Type}), [], 1);
     outputNames = reshape(string({outputs.Name}), [], 1);
@@ -140,9 +116,6 @@ try
             strtrim(extractAfter(inputTypes(~feedback & inputBus), "Bus:"))];
         feedbackNames = setdiff(feedbackNames, externalNames);
         cases = omitFeedbackInputs(cases, feedbackNames);
-        % Persist feedback aliases on the Model block for MAT-only reload.
-        set_param(cut, 'UserData', struct('FeedbackInputNames',feedbackNames), ...
-            'UserDataPersistent', 'on');
     end
 
     editorPath = '';
@@ -174,6 +147,33 @@ try
         end
     end
     checkCancel();
+    beforeBuild();
+    if harnessNameTaken(harness, outputFolder)
+        error('BusHarness:NameConflict', 'A model or input file for "%s" already exists.', harness);
+    end
+    if bdIsLoaded(harness)
+        error('BusHarness:LoadedNameConflict', ...
+            'Close the loaded model "%s" before Build Harness.', harness);
+    end
+    new_system(harness, 'Model');
+    created = true;
+    set_param(harness, 'SolverType', 'Fixed-step', 'Solver', 'FixedStepDiscrete', ...
+        'FixedStep', num2str(sourceStep,17));
+    if ~isempty(dictionaryName)
+        set_param(harness, 'DataDictionary', dictionaryName);
+    end
+    cut = add_block('simulink/Ports & Subsystems/Model', [harness '/Model Under Test'], ...
+        'ModelName', model, 'Position', [385 100 565 260]);
+    if any(feedback)
+        % Persist feedback aliases on the Model block for MAT-only reload.
+        set_param(cut, 'UserData', struct('FeedbackInputNames',feedbackNames), ...
+            'UserDataPersistent', 'on');
+    end
+    ports = get_param(cut, 'PortHandles');
+    if numel(ports.Inport) ~= numel(inputs) || numel(ports.Outport) ~= numel(outputs)
+        error('BusHarness:PortMapping', ...
+            'Root data/function-call ports do not match the Model block interface.');
+    end
     comparisonTypes = repmat("uint8",numel(comparisonNames),1);
     eventTypes = repmat("double",numel(eventNames),1);
     editorTypes = [inputTypes(busInputs); expectedTypes(:); comparisonTypes; eventTypes];

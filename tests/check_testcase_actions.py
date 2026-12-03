@@ -17,7 +17,7 @@ load=src.split("    function processHarness(reload, updateAll)",1)[1].split("   
 assert "currentMatNames = importedScenarioNames()" in load
 assert "selected = excelNames(ismember(availableNames,currentMatNames))" in load
 assert 'info = createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness, @checkCancel)' in load
-assert "info = buildSingleHarness(model, mergedPaths, outputFolder, @checkCancel)" in load
+assert "info = buildSingleHarness(model, mergedPaths, outputFolder, @checkCancel, ..." in load
 assert "MAT scenarios updated:" in load
 assert "dataViewer.clear();" in load
 assert "function info = reloadSignalEditor" in helper

@@ -2,7 +2,7 @@
 from pathlib import Path
 src=(Path(__file__).resolve().parents[1]/'BusHarnessApp.m').read_text()
 assert 'mergedFile = writeMergedWorkbook(merged, selected, outputFolder, excel, @checkCancel);' in src
-assert 'mergedPaths = string(mergedFile);' in src
+assert 'mergedPaths = string(fullfile(outputFolder,\'Testcases_Merged.xlsx\'));' in src
 assert 'removeLegacyMergedWorkbooks(merged, outputFolder, mergedFile);' in src
 assert 'Testcases_Merged.xlsx' in src
 body=src.split('function file = writeMergedWorkbook(',1)[1].split('function removeLegacyMergedWorkbooks(',1)[0]
