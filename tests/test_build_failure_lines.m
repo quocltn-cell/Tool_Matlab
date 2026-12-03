@@ -21,7 +21,7 @@ try
     error('BusHarnessTest:Cell','Invalid value at row 30.');
 catch inner
     importError = addCause(MException('BusHarnessTest:Import','Sheet 2.'),inner);
-    buildError = MException('BusHarnessTest:Build','Build could not finish.\nCheck the workbook.');
+    buildError = MException('BusHarnessTest:Build','%s',sprintf('Build could not finish.\nCheck the workbook.'));
     buildError = addCause(buildError,importError);
     buildError = addCause(buildError,MException('BusHarnessTest:Cleanup','Backup remains.'));
     throw(buildError);

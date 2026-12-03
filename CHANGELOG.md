@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.11.0] - 2026-12-03
+
+### Added
+- Capture Run Test failures from Simulink diagnostics and save failed runs as UTF-8 text logs.
+
 ## [1.10.4] - 2026-12-03
 
 ### Fixed

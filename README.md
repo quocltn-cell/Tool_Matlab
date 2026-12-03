@@ -1,10 +1,16 @@
-# Simulink Testing v1.10.4
+# Simulink Testing v1.11.0
 
 ## v1.10.1 — Integration Test verification intervals
 
 An output row (Type O) enables verification of that signal from its accumulated time up to, but excluding, the next change in the Excel Time column. Blank Time and zero-delay rows stay in the current time group. A time-only row or an input row with a positive delay also ends the previous group. An output at the final timestamp is checked through the end of its testcase. Unit Test keeps its previous behavior.
 
 Run **Build Harness** and **Build Test** once to use the updated Integration Test with an existing project.
+
+## v1.11.0 — Capture Run Test failures from Simulink diagnostics and save failed runs as UTF-8 text logs.
+
+If **Run Test** stops with an exception or completes with failed, incomplete, or unknown results, the Run Log displays the available diagnostic details. The app creates a separate UTF-8 `Run_Test_Error_*.txt` file in the project's `output` folder and displays its path in the Run Log.
+
+- Release type: **MINOR**.
 
 ## v1.10.4 — Include full exception causes and Test Manager diagnostics in operation logs.
 

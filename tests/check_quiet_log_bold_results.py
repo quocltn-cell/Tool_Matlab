@@ -6,7 +6,7 @@ assert "runResultPanel = uipanel" not in src
 assert "runResultGrid = uigridlayout" not in src
 assert "runActiveLabel = uilabel(testLogLayout" in src
 assert "richRunLog = uihtml(testLogLayout" in src
-assert src.index('result = run(tc);') < src.index('appendTestLog(iterationLabel + ": " + iterationStatus);')
+assert src.index('runTestManagerWithDiagnostics(tc,file)') < src.index('appendTestLog(iterationLabel + ": " + iterationStatus);')
 assert "runActiveLabel.Text = 'Testcase Running: Completed';" in src
 assert "font-weight:700;color:" in src
 assert "renderRunLog();" in src

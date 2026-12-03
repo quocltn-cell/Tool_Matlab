@@ -1460,7 +1460,12 @@ renderRunLog();
         runCompileLabel.Text = 'Compile: not measured';
         runConfirmedCompileCount = NaN;
         runMonitorStarted = tic;
+        runDiagnostics = strings(0,1);
+        partialResults = {};
+        selected = strings(0,1);
         drawnow;
+        stopDiagnosticCapture = startRunDiagnosticCapture();
+        diagnosticCleanup = onCleanup(stopDiagnosticCapture); %#ok<NASGU>
         try
             checkCancel();
             [harness, model, ~, scenarios] = testHarnessScenarios(savedHarnessFile());
@@ -1569,7 +1574,10 @@ renderRunLog();
             startRunMonitor(harness);
             % TestCase.run is synchronous. Timer callbacks can be delayed
             % while MATLAB is busy; the final elapsed time is authoritative.
-            result = run(tc);
+            [result, runFailure, runDiagnostics, partialResults] = runTestManagerWithDiagnostics(tc,file);
+            if ~isempty(runFailure)
+                rethrow(runFailure);
+            end
             stepProgress(75,'Test Manager finished; processing results');
             checkCancel();
             stopRunMonitor();
@@ -1658,7 +1666,8 @@ renderRunLog();
                 summary = summary + " | " + string(unknownCount) + " Unknown";
             end
             appendTestLog(summary);
-            if failedCount > 0 || incompleteCount > 0 || unknownCount > 0
+            runHadFailures = failedCount > 0 || incompleteCount > 0 || unknownCount > 0;
+            if runHadFailures
                 setRunStatus('Completed with Failures');
             else
                 setRunStatus('Completed');
@@ -1708,7 +1717,14 @@ renderRunLog();
             catch dataFailure
                 appendTestLog(buildFailureLines(dataFailure, 'Data viewer'));
             end
+            simDiagnostics = stopDiagnosticCapture();
+            if runHadFailures
+                runDiagnostics = [runDiagnostics; simDiagnostics];
+                if ~isempty(runDiagnostics), appendTestLog(runDiagnostics); end
+                saveRunErrorLog(selected);
+            end
         catch failure
+            runDiagnostics = [runDiagnostics; stopDiagnosticCapture()];
             if strcmp(failure.identifier,'BusHarnessApp:Cancelled') && isempty(failure.cause)
                 stopRunMonitor();
                 testMessages.Value = {'Run Test Cancelled'};
@@ -1718,16 +1734,56 @@ renderRunLog();
                 finishProgress(false,'Cancelled');
                 return
             end
+            failedStage = string(progressText.Text);
             finishProgress(false,'Run Test failed');
             stopRunMonitor();
             runActiveLabel.Text = 'Testcase Running: Error';
             setRunStatus('Error');
+            appendTestLog(failedStage);
             appendTestLog(buildFailureLines(failure, 'Run Test failed'));
+            if ~isempty(runDiagnostics), appendTestLog(runDiagnostics); end
+            for k = 1:numel(partialResults)
+                try
+                    item = partialResults{k};
+                    logResultDiagnostics(item, "Partial test case " + string(item.Name));
+                    details = getIterationResults(item);
+                    for j = 1:numel(details)
+                        logResultDiagnostics(details(j), "Partial iteration " + string(details(j).Name));
+                    end
+                catch diagnosticFailure
+                    appendTestLog(buildFailureLines(diagnosticFailure,'Could not read partial results'));
+                end
+            end
+            if isempty(failure.cause) && isempty(runDiagnostics) && isempty(partialResults) && ...
+                    contains(failure.message,'due to multiple causes','IgnoreCase',true)
+                appendTestLog('Simulink returned only the summary. It provided no child exception or captured diagnostic for this run.');
+            end
             appendTestLog(sprintf('Run elapsed before error: %s',formatElapsedHMS(toc(runMonitorStarted))));
+            saveRunErrorLog(selected);
         end
         stopRunMonitor();
         if progressActive
             finishProgress(true,'Run Test finished');
+        end
+    end
+
+    function saveRunErrorLog(selected)
+        try
+            logHeader = ["Run Test error log"; ...
+                "Time: " + string(datetime('now','Format','yyyy-MM-dd HH:mm:ss Z','TimeZone','local')); ...
+                "Simulink Testing: " + string(simulinkTestingVersion()); ...
+                "MATLAB: " + string(version); ...
+                "Project: " + string(projectFile); ...
+                "Harness: " + string(project.HarnessFile); ...
+                "Test Manager file: " + string(project.TestManagerFile); ...
+                "Test mode: " + string(testModes.SelectedTab.Title)];
+            if ~isempty(selected)
+                logHeader(end+1,1) = "Selected iterations: " + join(selected(:).',", ");
+            end
+            path = writeRunErrorLog(projectRoot,[logHeader; ""; string(testMessages.Value(:))]);
+            appendTestLog("Error log saved: " + string(path));
+        catch failure
+            appendTestLog(buildFailureLines(failure,'Could not save Run Test error log'));
         end
     end
 
@@ -2215,6 +2271,7 @@ renderRunLog();
 
     function appendTestLog(line)
         lines = string(line);
+        lines = regexprep(lines,'(?i)<a\s+[^>]*>(.*?)</a>','$1');
         testMessages.Value = [string(testMessages.Value(:)); lines(:)];
         renderRunLog();
     end

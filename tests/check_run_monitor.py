@@ -16,7 +16,7 @@ for snippet in (
     "runMonitorTimer = timer('ExecutionMode','fixedSpacing'",
     "'Period',1,'BusyMode','drop'",
     "function stopRunMonitor()",
-    "result = run(tc);",
+    "runTestManagerWithDiagnostics(tc,file)",
     "stopRunMonitor();",
     "get_param(name,'SimulationStatus')",
     "seconds(details(j).Duration)",

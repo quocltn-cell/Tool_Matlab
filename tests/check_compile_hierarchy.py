@@ -5,7 +5,7 @@ source = (root / 'BusHarnessApp.m').read_text(encoding='utf-8')
 helper = (root / 'compileHierarchySnapshot.m').read_text(encoding='utf-8')
 assert 'runHierarchy = compileHierarchySnapshot(harness);' in source
 assert 'logModelReferenceHierarchy(runHierarchy);' in source
-assert source.index('runHierarchy = compileHierarchySnapshot(harness);') < source.index('result = run(tc);')
+assert source.index('runHierarchy = compileHierarchySnapshot(harness);') < source.index('runTestManagerWithDiagnostics(tc,file)')
 assert "find_mdlrefs(name" in helper
 assert "'AllLevels',true" in helper
 assert "'IncludeProtectedModels',true" in helper
