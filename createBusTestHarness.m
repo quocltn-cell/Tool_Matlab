@@ -694,9 +694,9 @@ for i = 1:numel(changes)
             current(:) = newValue;
         end
     catch failure
-        error('BusHarness:ExcelValue', ...
+        throw(addCause(MException('BusHarness:ExcelValue', ...
             'Testcase "%s", Excel row %d, signal "%s": %s', ...
-            char(testcase.Name), changes(i).Row, char(path), failure.message);
+            char(testcase.Name), changes(i).Row, char(path), failure.message),failure));
     end
     first = find(time >= changes(i).Time, 1);
     if dynamicFormula
@@ -883,8 +883,8 @@ for c = 1:numel(cases)
         try
             values = busTimeseries(ground{k}, buses{k}, designData, allPorts(k).Block, time, updates, "");
         catch failure
-            error('BusHarness:TestcaseValue', 'Testcase "%s": %s', ...
-                char(cases(c).Name), failure.message);
+            throw(addCause(MException('BusHarness:TestcaseValue', 'Testcase "%s": %s', ...
+                char(cases(c).Name), failure.message),failure));
         end
         scenario = addElement(scenario, values, editorNames{k});
     end
@@ -966,7 +966,7 @@ function mode = outputMode(row)
 try
     mode = testcaseOutputComparison(row.Value);
 catch failure
-    error('BusHarness:OutputComparison', 'Excel row %d: %s', row.Row, failure.message);
+    throw(addCause(MException('BusHarness:OutputComparison', 'Excel row %d: %s', row.Row, failure.message),failure));
 end
 end
 
@@ -1116,8 +1116,8 @@ for k = 1:numel(updates)
             sample(:) = requested;
         end
     catch failure
-        error('BusHarness:ExcelValue', 'Excel row %d: invalid Value for "%s". %s', ...
-            update.Row, char(path), failure.message);
+        throw(addCause(MException('BusHarness:ExcelValue', 'Excel row %d: invalid Value for "%s". %s', ...
+            update.Row, char(path), failure.message),failure));
     end
     from = find(time >= update.Time, 1);
     if dynamicFormula
@@ -1268,8 +1268,8 @@ try
         value = value.Value;
     end
 catch failure
-    error('BusHarness:ParameterRead', ...
-        'Cannot read parameter "%s" from Base Workspace: %s', identifier, failure.message);
+    throw(addCause(MException('BusHarness:ParameterRead', ...
+        'Cannot read parameter "%s" from Base Workspace: %s', identifier, failure.message),failure));
 end
 if isempty(value)
     error('BusHarness:ParameterEmpty', ...
@@ -1439,9 +1439,9 @@ if isnan(rate)
     try
         rate = slResolve(expression, block);
     catch failure
-        error('BusHarness:RunnableSampleTime', ...
+        throw(addCause(MException('BusHarness:RunnableSampleTime', ...
             'Cannot resolve Sample time "%s" on runnable "%s". %s', ...
-            expression, block, failure.message);
+            expression, block, failure.message),failure));
     end
 end
 if isa(rate, 'Simulink.Parameter')

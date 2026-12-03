@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.10.4] - 2026-12-03
+
+### Fixed
+- Include full exception causes and Test Manager diagnostics in operation logs.
+
 ## [1.10.3] - 2026-12-03
 
 ### Fixed

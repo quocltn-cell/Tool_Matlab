@@ -17,7 +17,7 @@ for file = reshape(string(files), 1, [])
     try
         sheets = reshape(string(sheetnames(file)),1,[]);
     catch failure
-        error('BusHarness:ExcelImport', 'Excel file "%s": %s', char(file), failure.message);
+        throw(addCause(MException('BusHarness:ExcelImport', 'Excel file "%s": %s', char(file), failure.message),failure));
     end
     for sheet = sheets
         checkCancel();
@@ -51,8 +51,8 @@ for file = reshape(string(files), 1, [])
                     'Cells',{cells},'Cases',{imported}); %#ok<AGROW>
             end
         catch failure
-            error('BusHarness:ExcelImport', 'Excel file "%s", sheet "%s": %s', ...
-                char(file), char(sheet), failure.message);
+            throw(addCause(MException('BusHarness:ExcelImport', 'Excel file "%s", sheet "%s": %s', ...
+                char(file), char(sheet), failure.message),failure));
         end
     end
     if ~found && isempty(selectedSheets)
@@ -66,15 +66,21 @@ function functions = readCommonFunctions(files, checkCancel)
 functions = struct('Name', {}, 'Key', {}, 'Rows', {}, 'Headers', {});
 for file = files
     found = false;
-    for sheet = reshape(sheetnames(file), 1, [])
+    try
+        sheets = reshape(sheetnames(file), 1, []);
+    catch failure
+        throw(addCause(MException('BusHarness:ExcelCommon', ...
+            'Cannot list sheets in common file "%s".',char(file)),failure));
+    end
+    for sheet = sheets
         checkCancel();
-        cells = readcell(file, 'Sheet', sheet, 'Range', 'A1');
-        headers = normalizedHeaders(cells);
-        if ~any(headers == "functioncommon")
-            continue
-        end
-        found = true;
         try
+            cells = readcell(file, 'Sheet', sheet, 'Range', 'A1');
+            headers = normalizedHeaders(cells);
+            if ~any(headers == "functioncommon")
+                continue
+            end
+            found = true;
             columns = workbookColumns(cells, "functioncommon");
             blocks = readRows(cells, columns);
             afterName = columns(2):size(cells, 2);
@@ -91,8 +97,8 @@ for file = files
                     'Headers', headers(afterName));
             end
         catch failure
-            error('BusHarness:ExcelCommon', 'Common file "%s", sheet "%s": %s', ...
-                char(file), char(sheet), failure.message);
+            throw(addCause(MException('BusHarness:ExcelCommon', 'Common file "%s", sheet "%s": %s', ...
+                char(file), char(sheet), failure.message),failure));
         end
     end
     if ~found

@@ -1,12 +1,14 @@
-function [signals,diagnostic] = collectSdiModelSignals(runObj)
+function [signals,diagnostic,errors] = collectSdiModelSignals(runObj)
 %COLLECTSDIMODELSIGNALS Return plottable SDI leaves, including bus children.
 % Input is one Simulink.sdi.Run from TestIterationResult.getOutputRuns.
 signals = struct('Name',{},'Time',{},'Data',{});
 messages = strings(0,1);
+errors = strings(0,1);
 try
     entries = getAllSignals(runObj);
 catch err
     messages(end+1,1) = "getAllSignals failed: " + string(err.message);
+    errors = string(buildFailureLines(err,'getAllSignals failed'));
     try
         n = double(runObj.SignalCount);
         entries = [];
@@ -14,6 +16,7 @@ catch err
             entries = [entries;getSignalByIndex(runObj,k)]; %#ok<AGROW>
         end
     catch nested
+        errors = [errors; string(buildFailureLines(nested,'getSignalByIndex failed'))];
         diagnostic = strjoin([messages;"getSignalByIndex failed: " + string(nested.message)],' | ');
         return
     end
@@ -23,6 +26,7 @@ for k=1:numel(entries)
         pieces = flattenSdiSignal(entries(k),"",0);
         signals = [signals;pieces]; %#ok<AGROW>
     catch err
+        errors = [errors; string(buildFailureLines(err,"SDI element " + string(k)))]; %#ok<AGROW>
         messages(end+1,1) = "SDI element " + string(k) + ...
             " (" + string(err.identifier) + "): " + string(err.message); %#ok<AGROW>
     end

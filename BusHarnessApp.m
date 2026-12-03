@@ -59,7 +59,7 @@ tabs.Layout.Row = 2;
 settingTab = uitab(tabs, 'Title', 'Setting');
 testTab = uitab(tabs, 'Title', 'Run Test');
 dataTab = uitab(tabs, 'Title', 'Data');
-dataViewer = testDataViewer(dataTab);
+dataViewer = testDataViewer(dataTab, @appendTestLog);
 workspace = uigridlayout(settingTab, [4 1], 'RowHeight', {35, 235, '1x', 42}, ...
     'Padding', [0 10 0 0], 'RowSpacing', 10, 'BackgroundColor', paper);
 projectLabel = uilabel(workspace, 'Text', 'No project open', 'FontColor', muted);
@@ -388,6 +388,7 @@ renderRunLog();
             showProject(root, data, file);
 
         catch failure
+            appendLog(buildFailureLines(failure, 'Could Not Create Project'));
             uialert(app, failure.message, 'Could Not Create Project');
         end
     end
@@ -431,6 +432,7 @@ renderRunLog();
             makeFolder(fullfile(root, 'output'));
             showProject(root, data, file);
         catch failure
+            appendLog(buildFailureLines(failure, 'Could Not Open Project'));
             uialert(app, failure.message, 'Could Not Open Project');
         end
     end
@@ -524,6 +526,7 @@ renderRunLog();
             end
         catch failure
             ok = false;
+            appendLog(buildFailureLines(failure, ['Could Not Save Project: ' projectFile]));
             uialert(app, sprintf('%s\n\nProject file: %s', failure.message, projectFile), ...
                 'Could Not Save Project');
         end
@@ -635,6 +638,7 @@ renderRunLog();
             requireFile(file, [".slx", ".mdl"], 'model');
             open_system(char(file));
         catch failure
+            appendLog(buildFailureLines(failure, 'Could Not Open Model'));
             uialert(app, failure.message, 'Could Not Open Model');
         end
     end
@@ -654,6 +658,7 @@ renderRunLog();
                 open(char(file));
             end
         catch failure
+            appendLog(buildFailureLines(failure, 'Could Not Open Excel File'));
             uialert(app, failure.message, 'Could Not Open Excel File');
         end
     end
@@ -672,7 +677,7 @@ renderRunLog();
             imported = reshape(string({variables(strcmp({variables.class}, ...
                 'Simulink.SimulationData.Dataset')).name}), [], 1);
         catch failure
-            % Keep incidental preview warnings out of Build Log.
+            appendLog(buildFailureLines(failure, 'Could Not Read Signal Editor Scenarios'));
         end
     end
 
@@ -740,6 +745,7 @@ renderRunLog();
             refreshSelectAllButtons();
         catch failure
             previewError = string(failure.message);
+            appendLog(buildFailureLines(failure, 'Excel preview failed'));
             pendingList.Data = emptyTestcaseTable();
             testcaseList.Data = emptyTestcaseTable();
             renderRunTestcaseRows();
@@ -986,7 +992,9 @@ renderRunLog();
                 mask = rows.Selected & strcmp({pendingCatalog.Kind}', 'Case');
                 selected = string({pendingCatalog(mask).Name})';
             end
-        catch
+        catch selectionError
+            buildLogArea.Value = buildFailureLines(selectionError, 'Could Not Read Testcase Selection');
+            return
         end
         if reload && updateAll
             % Update all existing MAT scenarios, but never add scenarios or
@@ -998,8 +1006,7 @@ renderRunLog();
                 availableNames = harnessScenarioNames(excelNames);
                 selected = excelNames(ismember(availableNames,currentMatNames));
             catch failure
-                buildLogArea.Value = {'Reload Testcase Failed'; ...
-                    ['Error: ' failure.message]};
+                buildLogArea.Value = buildFailureLines(failure, 'Reload Testcase Failed');
                 statusLabel.Text = 'Reload Testcase failed';
                 return
             end
@@ -1010,8 +1017,7 @@ renderRunLog();
                 [selected, ~] = readHarnessExcelNames(excelPaths);
                 selected = reshape(string(selected),[],1);
             catch failure
-                buildLogArea.Value = {'Load Testcase to Harness Failed'; ...
-                    ['Error: ' failure.message]};
+                buildLogArea.Value = buildFailureLines(failure, 'Load Testcase to Harness Failed');
                 statusLabel.Text = 'Load Testcase to Harness failed';
                 return
             end
@@ -1376,10 +1382,11 @@ renderRunLog();
             if ~isempty(tf)
                 try
                     close(tf);
-                catch
+                catch cleanupError
+                    failure = addCause(failure,cleanupError);
                 end
             end
-            if strcmp(failure.identifier,'BusHarnessApp:Cancelled')
+            if strcmp(failure.identifier,'BusHarnessApp:Cancelled') && isempty(failure.cause)
                 finishProgress(false,'Cancelled');
                 testMessages.Value = {'Build Test Cancelled'};
                 renderRunLog();
@@ -1392,6 +1399,7 @@ renderRunLog();
                     try
                         delete(destination);
                     catch rollbackError
+                        failure = addCause(failure,rollbackError);
                         restorationErrors{end+1} = rollbackError.message; %#ok<AGROW>
                     end
                 end
@@ -1404,7 +1412,11 @@ renderRunLog();
                     end
                 end
                 if ~isempty(backupFolder) && isfolder(backupFolder) && isempty(restorationErrors)
-                    rmdir(backupFolder, 's');
+                    try
+                        rmdir(backupFolder, 's');
+                    catch cleanupError
+                        failure = addCause(failure,cleanupError);
+                    end
                 end
                 lines = [{'Build Test Failed'; ['Step: ' stage]}; buildFailureLines(failure, 'Error')];
                 if ~isempty(restorationErrors)
@@ -1418,8 +1430,8 @@ renderRunLog();
         if ~isempty(tempFolder) && isfolder(tempFolder)
             try
                 rmdir(tempFolder, 's');
-            catch
-                % Do not change the Build Test result because of temp cleanup.
+            catch cleanupError
+                appendTestLog(buildFailureLines(cleanupError, 'Build Test temporary folder cleanup'));
             end
         end
     end
@@ -1430,6 +1442,7 @@ renderRunLog();
         end
         rows = testcaseList.Data;
         if ~any(rows.Selected)
+            appendTestLog('Run Test: Tick at least one test case.');
             uialert(app, 'Tick at least one test case.', 'Run Test');
             return
         end
@@ -1515,23 +1528,21 @@ renderRunLog();
             try
                 enableHarnessOutputLogging(harness);
             catch loggingFailure
-                appendTestLog("Output logging warning: " + string(loggingFailure.message));
+                appendTestLog(buildFailureLines(loggingFailure, 'Output logging warning'));
             end
             % Ensure Test Manager does not disable model-marked signal logging.
             % Without this, getOutputRuns may legitimately contain no model data.
             try
                 setProperty(tc,'SignalLogging',true);
             catch loggingSettingError
-                appendTestLog("Model signal logging setting warning: " + ...
-                    string(loggingSettingError.message));
+                appendTestLog(buildFailureLines(loggingSettingError, 'Model signal logging setting warning'));
             end
             % Explicitly request Model Under Test output ports in Test Manager,
             % not only line-level SignalLogging in the harness.
             try
                 configureOutputLoggingForTest(tc,harness);
             catch outputConfigureError
-                appendTestLog("Output capture configuration warning: " + ...
-                    string(outputConfigureError.message));
+                appendTestLog(buildFailureLines(outputConfigureError, 'Output capture configuration warning'));
             end
             stepProgress(30,'Configuring Test Manager and Fast Restart');
             checkCancel();
@@ -1575,6 +1586,7 @@ renderRunLog();
             unknownCount = 0;
             processedCount = 0;
             for k = 1:numel(result)
+                logResultDiagnostics(result(k), "Test case " + string(result(k).Name));
                 details = getIterationResults(result(k));
                 for j = 1:numel(details)
                     checkCancel();
@@ -1620,17 +1632,7 @@ renderRunLog();
                         otherwise
                             unknownCount = unknownCount + 1;
                     end
-                    if iterationStatus == "Failed"
-                        try
-                            errorLines = string(details(j).ErrorMessages);
-                            errorLines = errorLines(strlength(strtrim(errorLines)) > 0);
-                            for m = 1:numel(errorLines)
-                                appendTestLog("  Error: " + errorLines(m));
-                            end
-                        catch
-                            % Optional diagnostic property varies by release.
-                        end
-                    end
+                    logResultDiagnostics(details(j), iterationLabel);
                     processedCount = processedCount + 1;
                     % The count represents results processed, not live
                     % simulation progress (run(tc) is a blocking call).
@@ -1674,7 +1676,8 @@ renderRunLog();
             updateReportButton();
             % Populate the Data inspector from actual iteration results.
             try
-                recorded = collectDataResults(result, selected);
+                [recorded, captureErrors] = collectDataResults(result, selected);
+                if ~isempty(captureErrors), appendTestLog(captureErrors); end
                 scenarioPath = fullfile(projectRoot,project.ScenarioFile);
                 % Prefer the MAT actually attached to the Signal Editor.
                 try
@@ -1703,10 +1706,10 @@ renderRunLog();
                 end
                 dataViewer.setResults(recorded, scenarioPath, modelSampleTime(harness), integration);
             catch dataFailure
-                appendTestLog("Data viewer: " + string(dataFailure.message));
+                appendTestLog(buildFailureLines(dataFailure, 'Data viewer'));
             end
         catch failure
-            if cancelRequested
+            if strcmp(failure.identifier,'BusHarnessApp:Cancelled') && isempty(failure.cause)
                 stopRunMonitor();
                 testMessages.Value = {'Run Test Cancelled'};
                 runActiveLabel.Text = 'Testcase Running: Cancelled';
@@ -1719,16 +1722,39 @@ renderRunLog();
             stopRunMonitor();
             runActiveLabel.Text = 'Testcase Running: Error';
             setRunStatus('Error');
-            appendTestLog("Run Test failed: " + string(failure.message));
+            appendTestLog(buildFailureLines(failure, 'Run Test failed'));
             appendTestLog(sprintf('Run elapsed before error: %s',formatElapsedHMS(toc(runMonitorStarted))));
-            if ~isempty(failure.stack)
-                appendTestLog(sprintf('  Source: %s:%d', ...
-                    failure.stack(1).name, failure.stack(1).line));
-            end
         end
         stopRunMonitor();
         if progressActive
             finishProgress(true,'Run Test finished');
+        end
+    end
+
+    function logResultDiagnostics(result, label)
+        fields = ["CauseOfFailure", "ErrorMessages"];
+        if any(iterationOutcomeText(result.Outcome) == ["Failed","Incomplete"])
+            fields(end+1) = "LogMessages";
+        end
+        entries = strings(0,1);
+        for field = fields
+            if ~isprop(result, char(field)), continue; end
+            try
+                messages = string(result.(char(field)));
+                messages = messages(:);
+                messages = messages(~ismissing(messages) & strlength(strtrim(messages)) > 0);
+                for j = 1:numel(messages)
+                    lines = reshape(splitlines(messages(j)),[],1);
+                    entries = [entries; label + " [" + field + "]: " + lines(1); ...
+                        "  " + reshape(lines(2:end),[],1)]; %#ok<AGROW>
+                end
+            catch failure
+                entries = [entries; string(buildFailureLines(failure, ...
+                    label + " — could not read " + field))]; %#ok<AGROW>
+            end
+        end
+        if ~isempty(entries)
+            appendTestLog(entries);
         end
     end
 
@@ -1964,12 +1990,21 @@ renderRunLog();
         buttons.Layout.Row = 11;
         buttons.Layout.Column = [1 2];
         uibutton(buttons, 'Text', 'Open Test Manager', ...
-            'ButtonPushedFcn', @(~,~) sltest.testmanager.view);
+            'ButtonPushedFcn', @openTestManager);
         uibutton(buttons, 'Text', 'Cancel', ...
             'ButtonPushedFcn', @cancelReport);
         dlg.CloseRequestFcn = @cancelReport;
         uibutton(buttons, 'Text', 'Generate', 'BackgroundColor', blue, ...
             'FontColor', [1 1 1], 'ButtonPushedFcn', @generateReport);
+
+        function openTestManager(~, ~)
+            try
+                sltest.testmanager.view;
+            catch failure
+                appendTestLog(buildFailureLines(failure, 'Could Not Open Test Manager'));
+                uialert(dlg,failure.message,'Could Not Open Test Manager');
+            end
+        end
 
         function cancelReport(~, ~)
             if busy
@@ -2044,7 +2079,7 @@ renderRunLog();
                             open(filePath);
                         end
                     catch openError
-                        appendTestLog("Report saved. Could not open: " + string(openError.message));
+                        appendTestLog(buildFailureLines(openError, 'Report saved. Could not open'));
                     end
                 end
             catch reportError
@@ -2055,7 +2090,7 @@ renderRunLog();
                     return
                 end
                 finishProgress(false,'Report export failed');
-                appendTestLog("Gen Report Failed: " + string(reportError.message));
+                appendTestLog(buildFailureLines(reportError, 'Gen Report Failed'));
                 uialert(dlg, reportError.message, 'Gen Report Failed');
             end
         end
@@ -2115,9 +2150,11 @@ renderRunLog();
             if ~isempty(modelName)
                 try
                     set_param(modelName, 'FastRestart', fastRestartText(previous));
-                catch
+                catch restoreError
+                    err = addCause(err,restoreError);
                 end
             end
+            appendTestLog(buildFailureLines(err, 'Cannot synchronize Fast Restart'));
             fastRestart.Value = previous;
             uialert(app, sprintf('Cannot synchronize Fast Restart: %s', err.message), ...
                 'Fast Restart');
@@ -2177,7 +2214,8 @@ renderRunLog();
     end
 
     function appendTestLog(line)
-        testMessages.Value = [string(testMessages.Value(:)); string(line)];
+        lines = string(line);
+        testMessages.Value = [string(testMessages.Value(:)); lines(:)];
         renderRunLog();
     end
 
@@ -2379,6 +2417,7 @@ renderRunLog();
             appendTestLog("Debug harness opened: " + string(testcaseName) + ...
                 " | Signal Editor scenario: " + scenario);
         catch failure
+            appendTestLog(buildFailureLines(failure, 'Could Not Open Testcase Harness'));
             uialert(app,failure.message,'Could Not Open Testcase Harness');
         end
     end
@@ -2396,6 +2435,7 @@ renderRunLog();
             end
             open_system(file);
         catch failure
+            appendLog(buildFailureLines(failure, 'Could Not Open Harness'));
             uialert(app, failure.message, 'Could Not Open Harness');
         end
     end
@@ -2406,24 +2446,6 @@ renderRunLog();
             delete(app);
         end
     end
-end
-
-function lines = buildFailureLines(failure, label)
-heading = string(label);
-if ~isempty(failure.identifier)
-    heading = heading + " [" + string(failure.identifier) + "]";
-end
-% Keep a column for both one-line and multiline exceptions.
-lines = reshape(splitlines(string(failure.message)), [], 1);
-lines(1) = heading + ": " + lines(1);
-for frame = reshape(failure.stack, 1, [])
-    lines(end+1,1) = sprintf('  %s:%d (%s)', frame.name, frame.line, frame.file); %#ok<AGROW>
-end
-for k = 1:numel(failure.cause)
-    details = buildFailureLines(failure.cause{k}, sprintf('Cause %d', k));
-    lines = [lines; "  " + string(details(:))]; %#ok<AGROW>
-end
-lines = cellstr(lines);
 end
 
 function requireHarnessFunction(name, argumentCount)
@@ -2514,14 +2536,19 @@ catch failure
     if buildStarted && bdIsLoaded(base)
         try
             close_system(base,0);
-        catch
+        catch cleanupError
+            failure = addCause(failure,cleanupError);
         end
     end
     if buildStarted
         for ext = {'.slx','_Inputs.mat'}
             candidate = fullfile(inputFolder,[base ext{1}]);
             if isfile(candidate)
-                delete(candidate);
+                try
+                    delete(candidate);
+                catch cleanupError
+                    failure = addCause(failure,cleanupError);
+                end
             end
         end
     end
@@ -2534,7 +2561,13 @@ catch failure
         end
     end
     if isempty(restorationErrors)
-        if isfolder(backupFolder), rmdir(backupFolder,'s'); end
+        if isfolder(backupFolder)
+            try
+                rmdir(backupFolder,'s');
+            catch cleanupError
+                failure = addCause(failure,cleanupError);
+            end
+        end
     else
         failure = addCause(failure,MException('BusHarness:Restore', ...
             'Could not restore an old harness. Backup remains in %s: %s', ...
@@ -2679,9 +2712,9 @@ for k = 1:numel(workbooks)
     try
         writecell(cells, staged, 'Sheet', sheetName, 'Range', 'A1');
     catch failure
-        error('BusHarnessApp:MergedWorkbook', ...
+        throw(addCause(MException('BusHarnessApp:MergedWorkbook', ...
             'Could not write source sheet "%s" into merged workbook: %s', ...
-            char(group.Sheet), failure.message);
+            char(group.Sheet), failure.message),failure));
     end
     writtenSheets = writtenSheets + 1;
 end
@@ -2908,7 +2941,8 @@ catch
 end
 end
 
-function records = collectDataResults(results, selected)
+function [records, captureErrors] = collectDataResults(results, selected)
+captureErrors = strings(0,1);
 % Keep explicit per-iteration logging diagnostics. Never silently turn a
 % missing Model signal into a valid zero-valued waveform.
 records = struct('Name',{},'Status',{},'Signals',{},'Diagnostic',{});
@@ -2927,19 +2961,25 @@ for k=1:numel(results)
             end
             for r=1:numel(runs)
                 try
-                    [captured,runDiagnostic] = collectSdiModelSignals(runs(r));
+                    [captured,runDiagnostic,runErrors] = collectSdiModelSignals(runs(r));
+                    if ~isempty(runErrors)
+                        captureErrors = [captureErrors; "SDI [" + string(item.Name) + ...
+                            "], run " + string(r); runErrors]; %#ok<AGROW>
+                    end
                     signals = [signals;captured]; %#ok<AGROW>
                     if strlength(string(runDiagnostic))>0
                         diagnostics(end+1) = string(runDiagnostic); %#ok<AGROW>
                     end
                 catch signalError
-                    diagnostics(end+1) = "SDI run " + string(r) + ...
-                        ": " + string(signalError.message); %#ok<AGROW>
+                    captureErrors = [captureErrors; string(buildFailureLines(signalError, ...
+                        "SDI [" + string(item.Name) + "], run " + string(r)))]; %#ok<AGROW>
+                    diagnostics(end+1) = string(signalError.message); %#ok<AGROW>
                 end
             end
         catch outputError
-            diagnostics(end+1) = "Cannot obtain Test Manager output runs: " + ...
-                string(outputError.message);
+            captureErrors = [captureErrors; string(buildFailureLines(outputError, ...
+                "Cannot obtain Test Manager output runs [" + string(item.Name) + "]"))]; %#ok<AGROW>
+            diagnostics(end+1) = string(outputError.message);
         end
         if isempty(signals)
             diagnostics(end+1) = "No recorded Model output signals. " + ...

@@ -1,6 +1,9 @@
-function viewer = testDataViewer(parent)
+function viewer = testDataViewer(parent, appendDiagnostic)
 %TESTDATAVIEWER Input/Output result inspector embedded in Simulink Testing.
 % The viewer is read-only; it does not alter datasets or Test Manager runs.
+if nargin < 2
+    appendDiagnostic = @(lines) warning('SimulinkTesting:DataViewer','%s',strjoin(lines,newline));
+end
 ink = [0.12 0.19 0.30];
 root = uigridlayout(parent,[1 1],'Padding',[8 8 8 8]);
 tabs = uitabgroup(root);
@@ -26,20 +29,20 @@ for mode = 1:2
         'Padding',[7 8 7 8],'RowSpacing',6);
     info = uilabel(chooser,'Text','Run Test to view data','FontColor',ink);
     search = uieditfield(chooser,'text','Placeholder','Search testcase name...', ...
-        'ValueChangedFcn',@(~,~) rebuildCases(mode));
+        'ValueChangedFcn',@(~,~) safelyRebuildCases(mode));
     uilabel(chooser,'Text','Select one testcase:','FontColor',ink);
     if mode == 1
         cases = uitable(chooser,'Data',table(false(0,1),strings(0,1), ...
             'VariableNames',{'Selected','TestCase'}), ...
             'ColumnName',{'Select','Test Case'},'ColumnEditable',[true false], ...
             'ColumnWidth',{58,'auto'},'RowName',{}, ...
-            'CellEditCallback',@(~,evt) selectInputCase(evt));
+            'CellEditCallback',@(~,evt) runDataAction("Select input testcase",@() selectInputCase(evt)));
     else
         cases = uitable(chooser,'Data',table(false(0,1),strings(0,1), ...
             'VariableNames',{'Selected','TestCase'}), ...
             'ColumnName',{'Select','Test Case'},'ColumnEditable',[true false], ...
             'ColumnWidth',{58,'auto'},'RowName',{}, ...
-            'CellEditCallback',@(~,evt) selectOutputCase(evt));
+            'CellEditCallback',@(~,evt) runDataAction("Select output testcase",@() selectOutputCase(evt)));
     end
     right = uipanel(main,'Title','Signals and Waveforms');
     rightGrid = uigridlayout(right,[6 1],'RowHeight',{29,112,26,32,22,'1x'}, ...
@@ -51,13 +54,13 @@ for mode = 1:2
             'VariableNames',{'Selected','Signal'}), ...
             'ColumnName',{'Plot','Input Signals (Excel)'}, ...
             'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
-            'RowName',{},'CellEditCallback',@(~,evt) chooseSignal(evt));
+            'RowName',{},'CellEditCallback',@(~,evt) runDataAction("Select input signal",@() chooseSignal(evt)));
     else
         signalList = uitable(rightGrid,'Data',table(false(0,1),strings(0,1), ...
             'VariableNames',{'Selected','Signal'}), ...
             'ColumnName',{'Plot','Output Signals (Excel)'}, ...
             'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
-            'RowName',{},'CellEditCallback',@(~,evt) chooseOutputSignal(evt));
+            'RowName',{},'CellEditCallback',@(~,evt) runDataAction("Select output signal",@() chooseOutputSignal(evt)));
     end
     position = uigridlayout(rightGrid,[1 3], ...
         'ColumnWidth',{120,'1x',95},'Padding',[0 0 0 0], ...
@@ -68,7 +71,7 @@ for mode = 1:2
         'ValueChangedFcn',@(src,evt) sliderChanged(mode,src,evt));
     cursorTime = uieditfield(position,'numeric','Value',0, ...
         'Tooltip','Enter a time in seconds and press Enter', ...
-        'ValueChangedFcn',@(src,~) changeCursor(mode,src.Value));
+        'ValueChangedFcn',@(src,~) runDataAction("Set cursor time",@() changeCursor(mode,src.Value)));
     % SDI-style drag tools. Selection mode is independent for each tab.
     % Mouse drag outlines the area; fit commands do not depend on mode.
     zoomBar = uigridlayout(rightGrid,[1 6], ...
@@ -77,19 +80,19 @@ for mode = 1:2
     zoomPicker = uidropdown(zoomBar,'Items', ...
         {'Cursor','Zoom In','Zoom Time','Zoom Y'},'Value','Cursor', ...
         'Tooltip','Choose a pointer: drag a rectangle for Zoom In, horizontal range for Zoom Time, or vertical range for Zoom Y', ...
-        'ValueChangedFcn',@(src,~) changePointerMode(mode,src.Value));
+        'ValueChangedFcn',@(src,~) runDataAction("Change pointer mode",@() changePointerMode(mode,src.Value)));
     uibutton(zoomBar,'Text','- Zoom Out', ...
         'Tooltip','Zoom out by 2x; uses the current time cursor and selected subplot', ...
-        'ButtonPushedFcn',@(~,~) changeZoom(mode,'out'));
+        'ButtonPushedFcn',@(~,~) runDataAction("Zoom out",@() changeZoom(mode,'out')));
     uibutton(zoomBar,'Text','Fit [ ]', ...
         'Tooltip','Fit to view (Space)', ...
-        'ButtonPushedFcn',@(~,~) fitView(mode,'all'));
+        'ButtonPushedFcn',@(~,~) runDataAction("Fit plots",@() fitView(mode,'all')));
     uibutton(zoomBar,'Text','Fit X', ...
         'Tooltip','Fit to view in time (Ctrl+Alt+T)', ...
-        'ButtonPushedFcn',@(~,~) fitView(mode,'x'));
+        'ButtonPushedFcn',@(~,~) runDataAction("Fit time axis",@() fitView(mode,'x')));
     uibutton(zoomBar,'Text','Fit Y', ...
         'Tooltip','Fit selected subplot to view in Y (Ctrl+Alt+Y)', ...
-        'ButtonPushedFcn',@(~,~) fitView(mode,'y'));
+        'ButtonPushedFcn',@(~,~) runDataAction("Fit value axis",@() fitView(mode,'y')));
     focusLabel = uilabel(zoomBar,'Text','Cursor | plot 1', ...
         'FontColor',ink,'FontSize',10, ...
         'Tooltip','Select a subplot by clicking it; drag to zoom using the chosen pointer');
@@ -121,6 +124,18 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
     'Start',[0 0],'Rectangle',[], 'MotionCallback',[], 'UpCallback',[]);
 
 
+    function reportDataFailure(label, failure)
+        appendDiagnostic(buildFailureLines(failure, "Data — " + string(label)));
+    end
+
+    function runDataAction(label, action)
+        try
+            action();
+        catch failure
+            reportDataFailure(label, failure);
+        end
+    end
+
     function clearAll()
         state.Names = strings(0,1);
         state.Results = struct('Name',{},'Status',{},'Signals',{});
@@ -141,7 +156,8 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         catch err
             state.ExcelInputs = struct('Name',{},'Signals',{});
             state.ExcelOutputs = struct('Name',{},'Signals',{});
-            views{1}.Diagnostic.Text = ['Excel input list: ' err.message];
+            views{1}.Diagnostic.Text = ['Excel signal list: ' err.message];
+            reportDataFailure('Read Excel signal lists',err);
         end
         safelyRebuildCases(1);
         safelyRebuildCases(2);
@@ -192,7 +208,10 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 return
             end
         end
-        [signals, diagnostic, comparisons] = readScenario(state.ScenarioFile,name);
+        [signals, diagnostic, comparisons, readFailure] = readScenario(state.ScenarioFile,name);
+        if ~isempty(readFailure)
+            reportDataFailure("Read scenario " + string(name) + " in " + string(state.ScenarioFile),readFailure);
+        end
         if isempty(diagnostic) && isscalar(fileInfo) && ~fileInfo.isdir
             % Bound memory to two cases, enough for simultaneous Input and Output.
             scenarioCache(end+1) = struct('Name',string(name), ...
@@ -211,7 +230,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             v = views{mode};
             v.Diagnostic.Text = ['Testcase list error: ' e.message];
             showMessage(v,['Could not refresh testcase list: ' e.message]);
-            warning('SimulinkTesting:DataViewer','Data tab %d: %s',mode,e.message);
+            reportDataFailure("Refresh testcase list (view " + string(mode) + ")",e);
         end
     end
 
@@ -310,8 +329,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             end
         catch stylingError
             % Cosmetic color support must not prevent test selection.
-            warning('SimulinkTesting:OutputCaseColors', ...
-                'Could not color output testcase rows: %s',stylingError.message);
+            reportDataFailure('Color output testcase rows',stylingError);
         end
     end
 
@@ -437,8 +455,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             end
         catch styleError
             % A read or graphics error must not hide the signal choices.
-            warning('SimulinkTesting:OutputSignalColors', ...
-                'Unable to color output signal rows: %s',styleError.message);
+            reportDataFailure('Color output signal rows',styleError);
         end
     end
 
@@ -475,6 +492,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 origin = sprintf('%s (line %d)',issue.stack(1).name,issue.stack(1).line);
             end
             v.Diagnostic.Text = sprintf('Data error [%s]: %s',origin,issue.message);
+            reportDataFailure("Render signals (view " + string(mode) + ")",issue);
             showMessage(v,sprintf('Data error [%s]: %s',origin,issue.message));
         end
     end
@@ -673,9 +691,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                         try
                             drawMatching(ax,s,@(~,~) clickAxis(mode,[],ax));
                         catch overlayError
-                            warning('SimulinkTesting:ComparisonOverlay', ...
-                                'Green matching overlay skipped for %s: %s', ...
-                                char(string(s.Name)),overlayError.message);
+                            reportDataFailure("Comparison overlay for " + string(s.Name),overlayError);
                         end
                     end
                 end
@@ -700,9 +716,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                         readout{2} = cursorValueLabel(ax,[0.57 0.25 0.75],'top');
                     end
                 catch labelError
-                    warning('SimulinkTesting:CursorLabel', ...
-                        'Cursor label skipped for %s: %s', ...
-                        char(string(s.Name)),labelError.message);
+                    reportDataFailure("Cursor label for " + string(s.Name),labelError);
                     readout = {[],[]};
                 end
                 v.Axes{end+1} = ax;
@@ -717,6 +731,8 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 else
                     signalName = "Signal " + string(k);
                 end
+                reportDataFailure("Plot " + signalName + " for " + string(chosen) + ...
+                    " (" + string(plotStep) + ")",plotError);
                 where = "";
                 if ~isempty(plotError.stack)
                     where = " [" + string(plotError.stack(1).name) + ...
@@ -785,6 +801,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             changeCursor(mode,plotStart);
         catch cursorError
             v.Diagnostic.Text = [v.Diagnostic.Text ' | Cursor: ' cursorError.message];
+            reportDataFailure('Update plot cursor',cursorError);
         end
     end
 
@@ -811,7 +828,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 startZoomDrag(mode,ax);
             end
         catch issue
-            warning('SimulinkTesting:ZoomPointer', '%s', issue.message);
+            reportDataFailure('Handle plot click',issue);
         end
     end
 
@@ -956,7 +973,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 endZoomDrag(false); return
             end
         catch issue
-            warning('SimulinkTesting:ZoomHotkeys','%s',issue.message);
+            reportDataFailure('Handle plot keyboard shortcut',issue);
         end
         % Do not suppress unrelated shortcuts from the parent application.
         if isa(priorKeyHandler,'function_handle')
@@ -1016,7 +1033,11 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         % MathWorks: Slider.Value is NOT updated during ValueChangingFcn.
         % Never assign Slider.Value here, or the thumb can jump to its old
         % position (typically the start of the testcase, t=0).
-        changeCursor(mode,evt.Value,false);
+        try
+            changeCursor(mode,evt.Value,false);
+        catch failure
+            reportDataFailure('Move plot cursor',failure);
+        end
     end
 
     function sliderChanged(mode,src,evt)
@@ -1027,9 +1048,14 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             if isprop(evt,'Value') && isscalar(evt.Value) && isfinite(evt.Value)
                 t = double(evt.Value);
             end
-        catch
+        catch failure
+            reportDataFailure('Read cursor slider value',failure);
         end
-        changeCursor(mode,t,true);
+        try
+            changeCursor(mode,t,true);
+        catch failure
+            reportDataFailure('Set plot cursor',failure);
+        end
     end
 
     function changeCursor(mode,t,commitSlider)
@@ -1202,7 +1228,8 @@ end
 tag.String = sprintf(formatStr,double(value));
 end
 
-function [signals, diagnostic, comparisons] = readScenario(file,name)
+function [signals, diagnostic, comparisons, readFailure] = readScenario(file,name)
+readFailure = [];
 comparisons = [];
 signals = struct('Name',{},'Time',{},'Data',{});
 diagnostic = '';
@@ -1245,6 +1272,7 @@ try
     end
 catch failure
     diagnostic = failure.message;
+    readFailure = failure;
 end
 end
 

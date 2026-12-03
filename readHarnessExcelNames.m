@@ -43,7 +43,7 @@ for file = reshape(string(files), 1, [])
             error('No testcase sheets with a testcase_name header.');
         end
     catch failure
-        error('BusHarness:ExcelPreview', 'Excel file "%s": %s', char(file), failure.message);
+        throw(addCause(MException('BusHarness:ExcelPreview', 'Excel file "%s": %s', char(file), failure.message),failure));
     end
 end
 end
