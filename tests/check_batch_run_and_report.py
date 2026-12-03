@@ -6,8 +6,10 @@ run = s.split('function runSelectedTests(~, ~)',1)[1].split('function renderRunL
 report = s.split('function generateReport(~, ~)',1)[1].split('function iterationOutcomeText(',1)[0]
 runner = (root / 'runTestManagerWithDiagnostics.m').read_text()
 assert run.count('runTestManagerWithDiagnostics(tc,file)') == 1
-assert runner.count('result = run(tc);') == 1
-assert "evalc('executeRun(tc)')" in runner
+assert runner.count('captureCommandDiagnostics(@() run(tc))') == 1
+capture = (root / 'captureCommandDiagnostics.m').read_text()
+assert "evalc('executeAction(action)')" in capture
+assert 'catch failure' in capture
 assert 'enableIterations(iterations, ismember(iterationNames, selected));' in run
 assert "runActiveLabel.Text = 'Testcase Running: All selected';" in run
 assert "runActiveLabel.Text = 'Testcase Running: Completed';" in run

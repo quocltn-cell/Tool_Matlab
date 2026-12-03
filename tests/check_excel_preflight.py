@@ -9,7 +9,7 @@ replacement = app.split('function info = buildSingleHarness(', 1)[1].split('func
 prepare = replacement.split('function prepareReplacement()', 1)[1]
 
 assert process.index('[allCases, merged] = readHarnessExcel') < process.index('if total == 0')
-assert process.index('selectedCases = allCases') < process.index('info = buildSingleHarness')
+assert process.index('selectedCases = allCases') < process.index('generatedInfo = buildSingleHarness')
 assert generator.index('cases = readHarnessExcel') < generator.index('load_system(char(model))')
 assert generator.index('buildExcelScenarios(cases, inputs') < generator.index('beforeBuild();')
 assert generator.index('beforeBuild();') < generator.index('new_system(harness')

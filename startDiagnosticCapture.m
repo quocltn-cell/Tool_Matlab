@@ -1,5 +1,5 @@
-function stop = startRunDiagnosticCapture()
-%STARTRUNDIAGNOSTICCAPTURE Collect Simulink's separate Diagnostic Viewer log.
+function stop = startDiagnosticCapture()
+%STARTDIAGNOSTICCAPTURE Collect Simulink's separate Diagnostic Viewer log.
 % The returned function stops capture and returns the messages once.
 file = [tempname '.txt'];
 active = false;

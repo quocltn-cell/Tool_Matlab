@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.12.0] - 2026-12-03
+
+### Added
+- Save detailed Build Harness, Load Testcase to Harness, and Reload Testcase errors in the project output folder.
+
 ## [1.11.0] - 2026-12-03
 
 ### Added

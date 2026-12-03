@@ -10,11 +10,8 @@ catch issue
     diagnostics = string(buildFailureLines(issue,'Could not snapshot Test Manager results'));
 end
 
-% Catch inside evalc so the Command Window text survives a thrown run.
-[console, result, failure] = evalc('executeRun(tc)');
-if strlength(strtrim(string(console))) > 0
-    diagnostics = [diagnostics; "MATLAB Command Window"; reshape(splitlines(string(console)),[],1)];
-end
+[result, failure, consoleLines] = captureCommandDiagnostics(@() run(tc));
+diagnostics = [diagnostics; consoleLines];
 if ~isempty(failure) && canReadPartial
     try
         current = sltest.testmanager.getResultSets();
@@ -30,15 +27,5 @@ if ~isempty(failure) && canReadPartial
     catch issue
         diagnostics = [diagnostics; string(buildFailureLines(issue,'Could not retrieve partial Test Manager results'))];
     end
-end
-end
-
-function [result, failure] = executeRun(tc)
-result = [];
-failure = [];
-try
-    result = run(tc);
-catch failure
-    % Return the original MException, including its complete cause tree.
 end
 end

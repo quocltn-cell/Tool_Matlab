@@ -507,11 +507,12 @@ renderRunLog();
         end
     end
 
-    function ok = saveSelection(forceWrite)
+    function [ok, saveFailure] = saveSelection(forceWrite)
         if nargin == 0
             forceWrite = false;
         end
         ok = true;
+        saveFailure = [];
         if isempty(projectRoot)
             return
         end
@@ -526,6 +527,7 @@ renderRunLog();
             end
         catch failure
             ok = false;
+            saveFailure = failure;
             appendLog(buildFailureLines(failure, ['Could Not Save Project: ' projectFile]));
             uialert(app, sprintf('%s\n\nProject file: %s', failure.message, projectFile), ...
                 'Could Not Save Project');
@@ -681,9 +683,9 @@ renderRunLog();
         end
     end
 
-    function [caseCount, previewError] = readTestcaseNames()
+    function [caseCount, previewFailure] = readTestcaseNames()
         caseCount = 0;
-        previewError = "";
+        previewFailure = [];
         dataViewer.setExcelInputs(excelPaths,commonPaths);
         previousRun = testcaseList.Data;
         selectedRun = previousRun.TestCase(previousRun.Selected);
@@ -744,7 +746,7 @@ renderRunLog();
             end
             refreshSelectAllButtons();
         catch failure
-            previewError = string(failure.message);
+            previewFailure = failure;
             appendLog(buildFailureLines(failure, 'Excel preview failed'));
             pendingList.Data = emptyTestcaseTable();
             testcaseList.Data = emptyTestcaseTable();
@@ -769,11 +771,11 @@ renderRunLog();
                 error('BusHarnessApp:ExcelSelection', ...
                     'Add at least one testcase Excel file before reloading.');
             end
-            [count, failureText] = readTestcaseNames();
+            [count, previewFailure] = readTestcaseNames();
             stepProgress(10,'Excel testcase list refreshed');
             checkCancel();
-            if strlength(failureText) > 0
-                error('BusHarnessApp:ExcelPreview', '%s', char(failureText));
+            if ~isempty(previewFailure)
+                rethrow(previewFailure);
             end
             harnessFile = string(savedHarnessFile());
             if harnessFile == "" || ~isfile(harnessFile)
@@ -794,10 +796,13 @@ renderRunLog();
                 statusLabel.Text = 'Reload Testcase cancelled';
                 return
             end
+            failedStage = string(progressText.Text);
             finishProgress(false,'Reload Testcase failed');
             buildLogArea.Value = {'Reload Testcase Failed'};
+            appendLog(failedStage);
             appendLog(buildFailureLines(failure, 'Error'));
             statusLabel.Text = 'Reload Testcase failed';
+            saveHarnessErrorLog("Reload Testcase",strings(0,1));
         end
     end
 
@@ -965,7 +970,7 @@ renderRunLog();
     end
 
     function appendLog(lines)
-        lines = string(lines);
+        lines = regexprep(string(lines),'(?i)<a\s+[^>]*>(.*?)</a>','$1');
         buildLogArea.Value = [string(buildLogArea.Value(:)); lines(:)];
     end
 
@@ -985,63 +990,49 @@ renderRunLog();
         else
             operation = "Build Harness";
         end
-        selected = strings(0,1);
-        try
-            rows = pendingList.Data;
-            if numel(pendingCatalog) == height(rows)
-                mask = rows.Selected & strcmp({pendingCatalog.Kind}', 'Case');
-                selected = string({pendingCatalog(mask).Name})';
-            end
-        catch selectionError
-            buildLogArea.Value = buildFailureLines(selectionError, 'Could Not Read Testcase Selection');
-            return
-        end
-        if reload && updateAll
-            % Update all existing MAT scenarios, but never add scenarios or
-            % silently modify the interface through the fast reload path.
-            currentMatNames = importedScenarioNames();
-            try
-                [excelNames, ~] = readHarnessExcelNames(excelPaths);
-                excelNames = reshape(string(excelNames),[],1);
-                availableNames = harnessScenarioNames(excelNames);
-                selected = excelNames(ismember(availableNames,currentMatNames));
-            catch failure
-                buildLogArea.Value = buildFailureLines(failure, 'Reload Testcase Failed');
-                statusLabel.Text = 'Reload Testcase failed';
-                return
-            end
-        elseif ~reload && updateAll
-            % A structural rebuild must preserve every Excel testcase;
-            % never discard unchecked scenarios during reconstruction.
-            try
-                [selected, ~] = readHarnessExcelNames(excelPaths);
-                selected = reshape(string(selected),[],1);
-            catch failure
-                buildLogArea.Value = buildFailureLines(failure, 'Load Testcase to Harness Failed');
-                statusLabel.Text = 'Load Testcase to Harness failed';
-                return
-            end
-        end
-        total = numel(selected);
         buildLogArea.Value = {char(operation + " in progress...")};
         if ~fromPreview
             setBusy(true);
             cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
         end
         beginProgress(operation,'Validating project and testcase selection');
-        if ~reload
-            buildClock = tic;
-            updateBuildClock();
-            buildTimer = timer('ExecutionMode','fixedSpacing','Period',1, ...
-                'TimerFcn',@(~,~) updateBuildClock());
-            start(buildTimer);
-            clockCleanup = onCleanup(@stopBuildClock); %#ok<NASGU>
-        end
         mergedFile = '';
         mergedBackup = '';
         operationCommitted = false;
+        selected = strings(0,1);
+        total = 0;
+        commandDiagnostics = strings(0,1);
+        stopDiagnosticCapture = startDiagnosticCapture();
+        diagnosticCleanup = onCleanup(stopDiagnosticCapture); %#ok<NASGU>
         try
+            if ~reload
+                buildClock = tic;
+                clockCleanup = onCleanup(@stopBuildClock); %#ok<NASGU>
+                updateBuildClock();
+                buildTimer = timer('ExecutionMode','fixedSpacing','Period',1, ...
+                    'TimerFcn',@(~,~) updateBuildClock());
+                start(buildTimer);
+            end
             checkCancel();
+            rows = pendingList.Data;
+            if numel(pendingCatalog) == height(rows)
+                mask = rows.Selected & strcmp({pendingCatalog.Kind}', 'Case');
+                selected = string({pendingCatalog(mask).Name})';
+            end
+            if updateAll
+                [excelNames, ~] = readHarnessExcelNames(excelPaths);
+                excelNames = reshape(string(excelNames),[],1);
+                if reload
+                    % Reload may update existing scenarios only.
+                    currentMatNames = importedScenarioNames();
+                    availableNames = harnessScenarioNames(excelNames);
+                    selected = excelNames(ismember(availableNames,currentMatNames));
+                else
+                    % A structural rebuild preserves every Excel testcase.
+                    selected = excelNames;
+                end
+            end
+            total = numel(selected);
             model = string(modelPath);
             excel = string(excelPaths);
             if isempty(excel)
@@ -1063,8 +1054,9 @@ renderRunLog();
             end
             requireFile(model, [".slx", ".mdl"], 'model');
             requireHarnessFunction('createBusTestHarness',7 + 2*~reload);
-            if ~saveSelection()
-                error('BusHarnessApp:SaveSelection', 'Could not save the project selection.');
+            [saved, saveFailure] = saveSelection();
+            if ~saved
+                rethrow(saveFailure);
             end
             outputFolder = pwd;
             if ~isempty(projectRoot)
@@ -1081,15 +1073,10 @@ renderRunLog();
                     'No existing harness found. Use Build Harness first.');
             end
             mergedPaths = string(fullfile(outputFolder,'Testcases_Merged.xlsx'));
-            if reload
-                publishMergedWorkbook();
-                stepProgress(55,'Updating Signal Editor MAT');
-                info = createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness, @checkCancel);
-            else
-                stepProgress(30,'Checking Excel signals and values against the source model');
-                selectedCases = allCases(ismember(allNames,selected));
-                info = buildSingleHarness(model, mergedPaths, outputFolder, @checkCancel, ...
-                    selectedCases, @publishMergedWorkbook);
+            selectedCases = allCases(ismember(allNames,selected));
+            [info, buildFailure, commandDiagnostics] = captureCommandDiagnostics(@generateHarness);
+            if ~isempty(buildFailure)
+                rethrow(buildFailure);
             end
             operationCommitted = true;
             setCancellable(false);
@@ -1152,6 +1139,7 @@ renderRunLog();
             removeTemp(mergedBackup);
             finishProgress(true,'Testcase operation completed');
         catch failure
+            failedStage = string(progressText.Text);
             if ~operationCommitted && ~isempty(mergedFile)
                 try
                     if isempty(mergedBackup)
@@ -1169,14 +1157,17 @@ renderRunLog();
                     mergedBackup = '';
                 end
             end
-            if strcmp(failure.identifier,'BusHarnessApp:Cancelled') && isempty(failure.cause)
+            try
                 removeTemp(mergedBackup);
+            catch cleanupFailure
+                failure = addCause(failure,cleanupFailure);
+            end
+            if strcmp(failure.identifier,'BusHarnessApp:Cancelled') && isempty(failure.cause)
                 finishProgress(false,'Cancelled');
                 buildLogArea.Value = {char(operation + " Cancelled")};
                 statusLabel.Text = char(operation + " cancelled");
                 return
             end
-            removeTemp(mergedBackup);
             finishProgress(false,'Testcase operation failed');
             % Current implementation imports the selected testcases as one
             % atomic batch. On failure it does not claim partial successes.
@@ -1190,7 +1181,23 @@ renderRunLog();
                     char(sprintf('Testcase import fail: %d', total))};
             end
             statusLabel.Text = char(operation + " failed");
+            appendLog(failedStage);
             appendLog(buildFailureLines(failure, 'Error'));
+            diagnostics = [commandDiagnostics; stopDiagnosticCapture()];
+            if ~isempty(diagnostics), appendLog(diagnostics); end
+            saveHarnessErrorLog(operation,selected);
+        end
+
+        function generatedInfo = generateHarness()
+            if reload
+                publishMergedWorkbook();
+                stepProgress(55,'Updating Signal Editor MAT');
+                generatedInfo = createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness, @checkCancel);
+            else
+                stepProgress(30,'Checking Excel signals and values against the source model');
+                generatedInfo = buildSingleHarness(model, mergedPaths, outputFolder, @checkCancel, ...
+                    selectedCases, @publishMergedWorkbook);
+            end
         end
 
         function publishMergedWorkbook()
@@ -1464,7 +1471,7 @@ renderRunLog();
         partialResults = {};
         selected = strings(0,1);
         drawnow;
-        stopDiagnosticCapture = startRunDiagnosticCapture();
+        stopDiagnosticCapture = startDiagnosticCapture();
         diagnosticCleanup = onCleanup(stopDiagnosticCapture); %#ok<NASGU>
         try
             checkCancel();
@@ -1768,22 +1775,34 @@ renderRunLog();
     end
 
     function saveRunErrorLog(selected)
+        context = ["Harness: " + string(project.HarnessFile); ...
+            "Test Manager file: " + string(project.TestManagerFile); ...
+            "Test mode: " + string(testModes.SelectedTab.Title)];
+        saveOperationErrorLog("Run Test",testMessages.Value,@appendTestLog,context,selected);
+    end
+
+    function saveHarnessErrorLog(operation,selected)
+        context = ["Model: " + string(modelPath); ...
+            "Testcase workbook: " + string(excelPaths(:)); ...
+            "Common workbook: " + string(commonPaths(:))];
+        saveOperationErrorLog(operation,buildLogArea.Value,@appendLog,context,selected);
+    end
+
+    function saveOperationErrorLog(operation,logText,append,context,selected)
+        if isempty(projectRoot), return; end
         try
-            logHeader = ["Run Test error log"; ...
+            logHeader = [operation + " error log"; ...
                 "Time: " + string(datetime('now','Format','yyyy-MM-dd HH:mm:ss Z','TimeZone','local')); ...
                 "Simulink Testing: " + string(simulinkTestingVersion()); ...
                 "MATLAB: " + string(version); ...
-                "Project: " + string(projectFile); ...
-                "Harness: " + string(project.HarnessFile); ...
-                "Test Manager file: " + string(project.TestManagerFile); ...
-                "Test mode: " + string(testModes.SelectedTab.Title)];
+                "Project: " + string(projectFile); context];
             if ~isempty(selected)
-                logHeader(end+1,1) = "Selected iterations: " + join(selected(:).',", ");
+                logHeader(end+1,1) = "Selected testcases: " + join(selected(:).',", ");
             end
-            path = writeRunErrorLog(projectRoot,[logHeader; ""; string(testMessages.Value(:))]);
-            appendTestLog("Error log saved: " + string(path));
+            path = writeOperationErrorLog(projectRoot,operation,[logHeader; ""; string(logText(:))]);
+            append("Error log saved: " + string(path));
         catch failure
-            appendTestLog(buildFailureLines(failure,'Could not save Run Test error log'));
+            append(buildFailureLines(failure,"Could not save " + operation + " error log"));
         end
     end
 

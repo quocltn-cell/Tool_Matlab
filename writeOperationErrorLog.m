@@ -1,5 +1,5 @@
-function path = writeRunErrorLog(projectRoot, lines)
-%WRITERUNERRORLOG Save the failed Run Test log as a new UTF-8 text file.
+function path = writeOperationErrorLog(projectRoot, operation, lines)
+%WRITEOPERATIONERRORLOG Save a failed operation log as a new UTF-8 text file.
 folder = fullfile(projectRoot,'output');
 if ~isfolder(folder)
     [ok, detail] = mkdir(folder);
@@ -10,7 +10,8 @@ end
 staged = [tempname(folder) '.tmp'];
 [~, suffix] = fileparts(staged);
 stamp = char(datetime('now','Format','yyyyMMdd_HHmmss_SSS'));
-path = fullfile(folder,['Run_Test_Error_' stamp '_' suffix '.txt']);
+prefix = regexprep(char(operation), '[^A-Za-z0-9]+', '_');
+path = fullfile(folder,[prefix '_Error_' stamp '_' suffix '.txt']);
 
 [fid, detail] = fopen(staged,'wb');
 if fid == -1
