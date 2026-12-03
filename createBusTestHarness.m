@@ -249,7 +249,7 @@ try
             "double", true, false, "IntegrationMode");
         configureOutputVerifies(assessment, verifyRules, find(outputBus), symbols, ...
             expectedModelPorts, expectedSymbols, comparisonSymbols, eventSymbols, ...
-            checkModeSymbol, period, min(period,sourceStep)*1e-6);
+            checkModeSymbol, period);
         verifyCount = numel(verifyRules);
     end
 
@@ -555,9 +555,13 @@ for c = 1:numel(cases)
         end
         dataset = setElement(dataset, portIndex, element, char(portNames(portIndex)));
     end
+    windows = integrationWindowTimeline(cases(c), fixedStep);
     for j = 1:numel(tracks)
         track = tracks(j);
-        values = comparisonTrack(rows(trackRows(:,j)), cases(c).DurationMs, track.Bus, track.Signal, track.IsEventTime);
+        windowTimes = [];
+        if track.IsWindow, windowTimes = windows; end
+        values = comparisonTrack(rows(trackRows(:,j)), cases(c).DurationMs, ...
+            track.Bus, track.Signal, track.IsEventTime, windowTimes);
         element = getElement(dataset,track.Index);
         if isa(element,'Simulink.SimulationData.Signal')
             element.Values = values;
@@ -891,11 +895,12 @@ for c = 1:numel(cases)
         track = comparisonTrack(updates, cases(c).DurationMs, busName, rule.Signal, false);
         scenario = addElement(scenario, track, char(comparisonNames(j)));
     end
+    windows = integrationWindowTimeline(cases(c), fixedStep);
     for j = 1:numel(rules)
         rule = rules(j);
         busName = expectedNames(expectedPorts == rule.Port);
         updates = rows(string({rows.Type}) == "O" & [rows.Index] == rule.Port & string({rows.Signal}) == rule.Signal);
-        track = comparisonTrack(updates, cases(c).DurationMs, busName, rule.Signal, true);
+        track = comparisonTrack(updates, cases(c).DurationMs, busName, rule.Signal, true, windows);
         scenario = addElement(scenario, track, char(eventNames(j)));
     end
     scenarioData.(char(labels(c))) = scenario;
@@ -903,15 +908,14 @@ end
 end
 
 function configureOutputVerifies(assessment, ...
-        rules, actualPorts, actualSymbols, expectedPorts, expectedSymbols, comparisonSymbols, eventSymbols, integrationMode, period, tolerance)
+        rules, actualPorts, actualSymbols, expectedPorts, expectedSymbols, comparisonSymbols, eventSymbols, integrationMode, period)
 lines = strings(0,1);
 for k = 1:numel(rules)
     rule = rules(k);
     actual = actualSymbols(actualPorts == rule.Port) + "." + rule.Signal;
     expected = expectedSymbols(expectedPorts == rule.Port) + "." + rule.Signal;
     mode = comparisonSymbols(k);
-    gate = integrationMode + " == 0 || abs(t - " + eventSymbols(k) + ") <= " + ...
-        string(sprintf('%.17g',tolerance));
+    gate = integrationMode + " == 0 || " + eventSymbols(k) + " > 0";
     operators = ["==", ">", "<", "~="];
     codes = [1, 4];
     if rule.Ordered, codes = 1:4; end
@@ -966,10 +970,22 @@ catch failure
 end
 end
 
-function track = comparisonTrack(rows, durationMs, bus, signal, isEventTime)
+function time = integrationWindowTimeline(testcase, fixedStep)
+% An O row at the final timestamp also checks the sample at testcase end.
+duration = testcase.DurationMs/1000;
+time = unique([0; testcase.TimePoints(:); duration; duration + fixedStep/2]);
+end
+
+function track = comparisonTrack(rows, durationMs, bus, signal, isEventTime, windowTimes)
+isWindow = nargin >= 6 && ~isempty(windowTimes);
 time = unique([0; reshape([rows.Time],[],1); durationMs/1000]);
 if isscalar(time), time(end+1,1) = time(1)+1; end
-if isEventTime
+if isWindow
+    time = windowTimes;
+    % A signal is enabled only for the time group containing its O row.
+    data = double(ismember(time, [rows.Time]));
+elseif isEventTime
+    % Keep MAT-only reload compatible with existing single-sample harnesses.
     data = -ones(numel(time),1);
     for k = 1:numel(rows)
         data(time >= rows(k).Time) = rows(k).Time;
@@ -982,7 +998,7 @@ else
 end
 track = setinterpmethod(timeseries(data,time),'zoh');
 track.UserData = struct('OutputComparisonBus',bus,'OutputComparisonSignal',signal, ...
-    'OutputComparisonEventTime',isEventTime);
+    'OutputComparisonEventTime',isEventTime,'OutputComparisonWindow',isWindow);
 end
 
 function value = testcaseSignalValue(row, sample)

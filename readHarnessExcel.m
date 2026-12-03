@@ -8,7 +8,7 @@ selectedSheets = string(selectedSheets(:));
 commonFiles = reshape(string(commonFiles), 1, []);
 commonFiles = commonFiles(commonFiles ~= "");
 functions = readCommonFunctions(commonFiles, checkCancel);
-cases = struct('Name', {}, 'Rows', {}, 'DurationMs', {}, 'FirstRow', {}, 'LastRow', {});
+cases = struct('Name', {}, 'Rows', {}, 'DurationMs', {}, 'TimePoints', {}, 'FirstRow', {}, 'LastRow', {});
 merged = struct('Source', {}, 'Sheet', {}, 'Cells', {}, 'Cases', {});
 locations = strings(0,1);
 for file = reshape(string(files), 1, [])
@@ -182,7 +182,7 @@ end
 
 function cases = readRows(cells, columns)
 rowTemplate = struct('Type', "", 'Bus', "", 'Signal', "", 'Value', [], 'Time', 0, 'Row', 0, 'Index', 0);
-cases = struct('Name', {}, 'Rows', {}, 'DurationMs', {}, 'FirstRow', {}, 'LastRow', {});
+cases = struct('Name', {}, 'Rows', {}, 'DurationMs', {}, 'TimePoints', {}, 'FirstRow', {}, 'LastRow', {});
 current = 0;
 startRow = 0;
 elapsed = 0;
@@ -224,6 +224,7 @@ for row = 2:size(cells,1)
         cases(current).Name = name;
         cases(current).FirstRow = row;
         cases(current).Rows = repmat(rowTemplate, 0, 1);
+        cases(current).TimePoints = [];
         elapsed = 0;
     end
     if delta == "" && direction == "" && all(cellfun(@(v) isempty(excelText(v)), fields(4:6)))
@@ -238,6 +239,9 @@ for row = 2:size(cells,1)
             error('BusHarness:ExcelTime', 'Excel row %d requires a finite nonnegative Time(ms).', row);
         end
         elapsed = elapsed + delay;
+        if delay > 0
+            cases(current).TimePoints(end+1,1) = elapsed / 1000;
+        end
     end
     bus = string(excelText(fields{4}));
     signal = string(excelText(fields{5}));
