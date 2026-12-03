@@ -12,6 +12,8 @@ state = struct('Names',strings(0,1),'Selected',1,'ScenarioFile','', ...
     'InputChoices',strings(0,1),'CheckedSignals',strings(0,1), ...
     'ExcelOutputs',struct('Name',{},'Signals',{}), ...
     'OutputChoices',strings(0,1),'SelectedOutputCase','');
+scenarioCache = struct('Name',{},'Modified',{},'Bytes',{},'Signals',{}, ...
+    'Comparisons',{});
 views = cell(1,2);
 for mode = 1:2
     if mode == 1, tab = inTab; else, tab = outTab; end
@@ -123,6 +125,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         state.Names = strings(0,1);
         state.Results = struct('Name',{},'Status',{},'Signals',{});
         state.ScenarioFile = '';
+        scenarioCache = scenarioCache([]);
         state.CheckedSignals = strings(0,1);
         state.InputChoices = strings(0,1);
         state.OutputChoices = strings(0,1);
@@ -147,6 +150,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
     function refresh(scenarioFile,names,sampleTime)
         if nargin < 3, sampleTime = NaN; end
         state.ScenarioFile = char(scenarioFile);
+        scenarioCache = scenarioCache([]);
         state.Names = unique(string(names(:)),'stable');
         state.SampleTime = double(sampleTime);
         state.Selected = 1;
@@ -165,12 +169,38 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             state.Names = reshape(string({testResults.Name}),[],1);
         end
         state.ScenarioFile = char(scenarioFile);
+        scenarioCache = scenarioCache([]);
         if nargin >= 3, state.SampleTime = double(sampleTime); end
         state.Selected = 1;
         state.SelectedOutputCase = '';
         state.OutputChoices = strings(0,1);
         state.InputError = '';
         safelyRebuildCases(1); safelyRebuildCases(2);
+    end
+
+    function [signals, diagnostic, comparisons] = cachedScenario(name)
+        fileInfo = dir(state.ScenarioFile);
+        diagnostic = '';
+        if isscalar(fileInfo) && ~fileInfo.isdir
+            hit = find(string({scenarioCache.Name}) == string(name) & ...
+                [scenarioCache.Modified] == fileInfo.datenum & ...
+                [scenarioCache.Bytes] == fileInfo.bytes,1);
+            if ~isempty(hit)
+                signals = scenarioCache(hit).Signals;
+                comparisons = scenarioCache(hit).Comparisons;
+                return
+            end
+        end
+        [signals, diagnostic, comparisons] = readScenario(state.ScenarioFile,name);
+        if isempty(diagnostic) && isscalar(fileInfo) && ~fileInfo.isdir
+            % Bound memory to two cases, enough for simultaneous Input and Output.
+            scenarioCache(end+1) = struct('Name',string(name), ...
+                'Modified',fileInfo.datenum,'Bytes',fileInfo.bytes, ...
+                'Signals',signals,'Comparisons',comparisons);
+            if numel(scenarioCache) > 2
+                scenarioCache(1) = [];
+            end
+        end
     end
 
     function safelyRebuildCases(mode)
@@ -349,7 +379,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         % If no workbook output rows are found, expose the expected
         % signals from the Signal Editor instead of a permanently empty list.
         if isempty(names) && ~isempty(state.SelectedOutputCase)
-            [expected,~] = readScenario(state.ScenarioFile,state.SelectedOutputCase);
+            [expected,~] = cachedScenario(state.SelectedOutputCase);
             for i=1:numel(expected)
                 raw = string(expected(i).Name);
                 if contains(lower(raw),'_exp')
@@ -375,12 +405,12 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             caseName = string(state.SelectedOutputCase);
             resultIndex = find(strcmp(string({state.Results.Name}),caseName),1);
             if isempty(resultIndex), return; end
-            [expected,~,comparisons] = readScenario(state.ScenarioFile,caseName);
+            [expected,~,comparisons] = cachedScenario(caseName);
             if isempty(expected), return; end
             expected = expected(contains(lower(string({expected.Name})),"_exp"));
             paired = pairOutputs(state.Results(resultIndex).Signals,expected,comparisons);
             if isempty(paired), return; end
-            [tStart,tEnd,hasTimeline] = scenarioInputTimeline(state.ScenarioFile,caseName);
+            [tStart,tEnd,hasTimeline] = scenarioInputTimeline(cachedScenario(caseName));
             redRows = [];
             greenRows = [];
             for rowNumber = 1:numel(names)
@@ -469,7 +499,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             chosen = string(state.SelectedOutputCase);
         end
         if mode == 1
-            [signals,diagnostic] = readScenario(state.ScenarioFile,chosen);
+            [signals,diagnostic] = cachedScenario(chosen);
             state.InputError = diagnostic;
             if ~isempty(signals)
                 signals = signals(~contains(lower(string({signals.Name})),"_exp"));
@@ -498,7 +528,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 showMessage(v,'No saved result for selected testcase.');
                 return
             end
-            [expected,diagnostic,comparisons] = readScenario(state.ScenarioFile,chosen);
+            [expected,diagnostic,comparisons] = cachedScenario(chosen);
             if ~isempty(expected)
                 expected = expected(contains(lower(string({expected.Name})),"_exp"));
             end
@@ -708,8 +738,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         % Input and Output use the SAME scenario-input timeline for the
         % selected testcase. Output must not derive its slider duration from
         % Expect/Model logging (which may start/end at different times).
-        [inputStart,inputEnd,hasInputTimeline] = scenarioInputTimeline( ...
-            state.ScenarioFile,chosen);
+        [inputStart,inputEnd,hasInputTimeline] = scenarioInputTimeline(cachedScenario(chosen));
         if hasInputTimeline
             plotStart = inputStart;
             plotEnd = inputEnd;
@@ -1044,14 +1073,13 @@ result = [min(max(point(1),xl(1)),xl(2)), ...
           min(max(point(2),yl(1)),yl(2))];
 end
 
-function [tStart,tEnd,found] = scenarioInputTimeline(file,caseName)
+function [tStart,tEnd,found] = scenarioInputTimeline(signals)
 % Use scenario INPUT time samples for both Input and Output of the same
 % testcase; Expected output and SDI logs must not change cursor duration.
 tStart = 0;
 tEnd = 0;
 found = false;
 try
-    [signals,~] = readScenario(file,caseName);
     if isempty(signals), return; end
     names = string({signals.Name});
     signals = signals(~contains(lower(names),"_exp"));
@@ -1291,20 +1319,20 @@ checkTimes = unique([tStart; tEnd; ...
     pair.CompareTime(pair.CompareTime>=tStart & pair.CompareTime<=tEnd)]);
 % Guard against an unexpectedly massive logging dataset.
 if isempty(checkTimes) || numel(checkTimes)>200000, return; end
-compared = false;
-for k=1:numel(checkTimes)
-    mode = comparisonModeAt(pair,checkTimes(k));
-    if mode == 0, continue; end
-    modelValue = sampleAt(modelTime,modelData,checkTimes(k));
-    expectValue = sampleAt(expectTime,expectData,checkTimes(k));
-    if ~isfinite(modelValue) || ~isfinite(expectValue), return; end
-    compared = true;
-    if ~matchesExpected(modelValue,expectValue,mode)
-        result = "Different";
-        return
-    end
+mode = comparisonModeAt(pair,checkTimes);
+active = mode ~= 0;
+if ~any(active), return; end
+query = checkTimes(active);
+modelValue = samplesAt(modelTime,modelData,query);
+expectValue = samplesAt(expectTime,expectData,query);
+finite = isfinite(modelValue) & isfinite(expectValue);
+matched = matchesExpected(modelValue,expectValue,mode(active));
+firstProblem = find(~finite | ~matched,1);
+if isempty(firstProblem)
+    result = "Equal";
+elseif finite(firstProblem)
+    result = "Different";
 end
-if compared, result = "Equal"; end
 end
 
 function name = normalizeOutputPath(raw)
@@ -1320,32 +1348,46 @@ if isempty(s.ModelTime) || isempty(s.ExpectTime), return; end
 % Highlight recorded samples that satisfy the active comparison.
 t = unique([s.ModelTime(:);s.ExpectTime(:);s.CompareTime(:)]);
 if numel(t)>100000, return; end
-for i=1:numel(t)-1
-    a = sampleAt(s.ModelTime,s.ModelData,t(i));
-    b = sampleAt(s.ExpectTime,s.ExpectData,t(i));
-    if isfinite(a) && isfinite(b) && matchesExpected(a,b,comparisonModeAt(s,t(i)))
-        line(ax,[t(i) t(i+1)],[a a],'Color',[0.12 0.66 0.30], ...
-            'LineWidth',2.4,'HitTest','on', ...
-            'PickableParts','visible','ButtonDownFcn',onClick);
-    end
-end
+starts = t(1:end-1);
+ends = t(2:end);
+a = samplesAt(s.ModelTime,s.ModelData,starts);
+b = samplesAt(s.ExpectTime,s.ExpectData,starts);
+matched = isfinite(a) & isfinite(b) & matchesExpected(a,b,comparisonModeAt(s,starts));
+if ~any(matched), return; end
+% NaNs split the intervals without creating a graphics object per sample.
+x = [starts(matched).'; ends(matched).'; NaN(1,nnz(matched))];
+y = [a(matched).'; a(matched).'; NaN(1,nnz(matched))];
+line(ax,x(:),y(:),'Color',[0.12 0.66 0.30], ...
+    'LineWidth',2.4,'HitTest','on', ...
+    'PickableParts','visible','ButtonDownFcn',onClick);
 end
 
 function mode = comparisonModeAt(pair,time)
-mode = 1;
+mode = ones(size(time));
 if ~isempty(pair.CompareTime)
-    mode = sampleAt(pair.CompareTime,pair.CompareData,time);
+    mode = samplesAt(pair.CompareTime,pair.CompareData,time);
 end
 end
 
 function matched = matchesExpected(actual,expected,mode)
-switch mode
-    case 1, matched = actual == expected;
-    case 2, matched = actual > expected;
-    case 3, matched = actual < expected;
-    case 4, matched = actual ~= expected;
-    otherwise, matched = false;
+matched = (mode == 1 & actual == expected) | ...
+    (mode == 2 & actual > expected) | ...
+    (mode == 3 & actual < expected) | ...
+    (mode == 4 & actual ~= expected);
 end
+
+function values = samplesAt(time,data,query)
+values = NaN(size(query));
+if isempty(time) || isempty(data), return; end
+% Preserve the last sample at a repeated timestamp and hold the final value.
+finiteIndices = find(isfinite(time(:)));
+[edges,indices] = unique(double(time(finiteIndices)), 'last');
+if isempty(edges), return; end
+positions = discretize(query + 1e-10,[edges(:); Inf]);
+valid = ~isnan(positions);
+source = finiteIndices(indices(positions(valid)));
+valid(valid) = source <= numel(data);
+values(valid) = double(data(source(source <= numel(data))));
 end
 
 function v = sampleAt(t,y,at)

@@ -1,8 +1,12 @@
-# Simulink Testing v1.9.5
+# Simulink Testing v1.9.6
 
 ## v1.9.2 — Fix feedback metadata storage
 
 Build Harness saves the feedback input names on the Model Under Test block. Reload Testcase reads those names from the same block.
+
+## v1.9.6 — Speed up Data viewer waveform drawing and comparison.
+
+- Release type: **PATCH**.
 
 ## v1.9.5 — Verify only outputs specified by the active testcase scenario.
 

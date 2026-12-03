@@ -18,6 +18,6 @@ assert 'comparisonTrack(rows(trackRows == j)' in harness
 assert 'scenario = addElement(scenario, track,' in harness
 assert 'value = excelValue(operand, sample)' in harness
 assert 'BusHarness:OutputComparisonRebuild' in harness
-assert 'if mode == 0, continue; end' in viewer
-assert 'case 4, matched = actual ~= expected;' in viewer
+assert 'active = mode ~= 0;' in viewer
+assert '(mode == 4 & actual ~= expected)' in viewer
 print('PASS: output operators are held per signal and scenario in build, reload and viewer')

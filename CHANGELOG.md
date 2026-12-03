@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.9.6] - 2026-12-03
+
+### Fixed
+- Speed up Data viewer waveform drawing and comparison.
+
 ## [1.9.5] - 2026-12-01
 
 ### Fixed
