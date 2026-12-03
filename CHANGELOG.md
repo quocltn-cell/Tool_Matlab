@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.10.2] - 2026-12-03
+
+### Fixed
+- Keep Build Log diagnostics column-shaped so they can display the original build error.
+
 ## [1.10.1] - 2026-12-03
 
 ### Fixed
