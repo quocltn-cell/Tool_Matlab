@@ -14,7 +14,7 @@ assert 'comparisonPorts = editorOutputs(' in harness
 assert 'data = zeros(numel(time),1,\'uint8\')' in harness
 assert 'data(time >= rows(k).Time) = outputMode(rows(k))' in harness
 assert 'rows(string({rows.Type}) == "O" & [rows.Index] == rule.Port & string({rows.Signal}) == rule.Signal)' in harness
-assert 'comparisonTrack(rows(trackRows == j)' in harness
+assert 'comparisonTrack(rows(trackRows(:,j))' in harness
 assert 'scenario = addElement(scenario, track,' in harness
 assert 'value = excelValue(operand, sample)' in harness
 assert 'BusHarness:OutputComparisonRebuild' in harness

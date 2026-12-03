@@ -137,7 +137,11 @@ openWelcome = uibutton(welcome, 'Text', 'Open Project', 'FontSize', 21, ...
     'ButtonPushedFcn', @(button, event) runWelcomeAction(button, event, @openProject));
 openWelcome.Layout.Row = 2;
 openWelcome.Layout.Column = 4;
-testLayout = uigridlayout(testTab, [4 3], ...
+testModeLayout = uigridlayout(testTab,[1 1],'Padding',[0 0 0 0]);
+testModes = uitabgroup(testModeLayout,'SelectionChangedFcn',@switchTestMode);
+unitTestTab = uitab(testModes,'Title','Unit Test');
+integrationTestTab = uitab(testModes,'Title','Integration Test');
+testLayout = uigridlayout(unitTestTab, [4 3], ...
     'RowHeight', {30, '1x', 8, '1x'}, 'ColumnWidth', {'3x', 8, '2x'}, ...
     'Padding', [12 12 12 12], 'RowSpacing', 10, 'BackgroundColor', paper);
 testActions = uigridlayout(testLayout, [1 5], ...
@@ -1187,6 +1191,14 @@ renderRunLog();
         end
     end
 
+    function switchTestMode(~,event)
+        if busy
+            testModes.SelectedTab = testLayout.Parent;
+            return
+        end
+        testLayout.Parent = event.NewValue;
+    end
+
     function buildTest(~, ~)
         if busy
             return
@@ -1273,18 +1285,11 @@ renderRunLog();
             checkCancel();
             stage = 'creating test suite';
             suite = createTestSuite(tf, [model '_TestSuite']);
-            stage = 'creating simulation test case';
-            tc = createTestCase(suite, 'simulation', model);
-            stage = 'configuring test case';
-            setProperty(tc, 'Model', harness, 'SimulationMode', 'Normal', ...
-                'UseSignalEditorScenarios', true, 'SignalEditorScenario', char(active));
-            for k = 1:numel(scenarios)
-                checkCancel();
-                scenario = scenarios(k);
-                stage = ['adding iteration "' char(scenario) '"'];
-                iteration = sltestiteration;
-                setTestParam(iteration, 'SignalEditorScenario', char(scenario));
-                addIteration(tc, iteration, char(scenario));
+            stage = 'creating simulation test cases and iterations';
+            addScenarioTestCase(suite, model, harness, active, scenarios, false, @checkCancel);
+            if getSimulinkBlockHandle([harness '/Verification Mode']) >= 0
+                addScenarioTestCase(suite, [model ' Integration Test'], harness, ...
+                    active, scenarios, true, @checkCancel);
             end
             stepProgress(65,'Saving and checking Test Manager file');
             checkCancel();
@@ -1415,12 +1420,13 @@ renderRunLog();
             uialert(app, 'Tick at least one test case.', 'Run Test');
             return
         end
+        integration = testModes.SelectedTab == integrationTestTab;
         beginProgress('Run Test','Preparing selected iterations');
         setBusy(true);
         cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
         reportResult = [];
         updateReportButton();
-        testMessages.Value = {'Preparing selected iterations...'};
+        testMessages.Value = {sprintf('Preparing %s iterations...',testModes.SelectedTab.Title)};
         runActiveLabel.Text = 'Testcase Running: —';
         renderRunLog();
         runStatusLabel.Text = 'Status: Preparing';
@@ -1458,7 +1464,18 @@ renderRunLog();
             if isempty(suite)
                 error('BusHarnessApp:TestSuite', 'The test suite is missing. Use Build Test.');
             end
-            tc = getTestCaseByName(suite, model);
+            if integration
+                if getSimulinkBlockHandle([harness '/Verification Mode']) < 0
+                    error('BusHarnessApp:IntegrationHarness', ...
+                        'Use Build Harness and Build Test before running Integration Test.');
+                end
+                tc = getTestCaseByName(suite, [model ' Integration Test']);
+                if isempty(tc)
+                    error('BusHarnessApp:IntegrationTestCase', 'Use Build Test to create Integration Test iterations.');
+                end
+            else
+                tc = getTestCaseByName(suite, model);
+            end
             if isempty(tc) || ~strcmp(getProperty(tc, 'Model'), harness)
                 error('BusHarnessApp:TestModel', 'The test file targets a different harness. Use Build Test.');
             end
@@ -1476,7 +1493,7 @@ renderRunLog();
             % claim compilation reuse across independent run(tc) calls.
             stepProgress(15,'Checking MAT scenarios and iterations');
             checkCancel();
-            verifyHarnessMatBeforeRun(savedHarnessFile(), selected);
+            verifyHarnessMatBeforeRun(savedHarnessFile(), selected, integration);
             if logical(fastRestart.Value)
                 appendTestLog("Smart Fast Restart: MAT scenarios verified; " + ...
                     "compiled-state reuse is controlled by Simulink Test Manager.");
@@ -1671,7 +1688,7 @@ renderRunLog();
                             string(recorded(recordedIndex).Diagnostic));
                     end
                 end
-                dataViewer.setResults(recorded, scenarioPath, modelSampleTime(harness));
+                dataViewer.setResults(recorded, scenarioPath, modelSampleTime(harness), integration);
             catch dataFailure
                 appendTestLog("Data viewer: " + string(dataFailure.message));
             end
@@ -2115,6 +2132,10 @@ renderRunLog();
                 'Test Manager case targets a different harness; use Build Test.');
         end
         setProperty(tcSync, 'FastRestart', logical(enabled));
+        integrationCase = getTestCaseByName(suiteSync, [modelName ' Integration Test']);
+        if ~isempty(integrationCase)
+            setProperty(integrationCase, 'FastRestart', logical(enabled));
+        end
         saveToFile(tfSync);
     end
 
@@ -2558,6 +2579,26 @@ if isempty(scenarios) || ~any(scenarios == string(active))
 end
 end
 
+function addScenarioTestCase(suite, name, harness, active, scenarios, integration, checkCancel)
+tc = createTestCase(suite, 'simulation', name);
+setProperty(tc, 'Model', harness, 'SimulationMode', 'Normal', ...
+    'UseSignalEditorScenarios', true, 'SignalEditorScenario', char(active));
+if integration
+    parameters = addParameterSet(tc,'Name','Integration Test');
+    addParameterOverride(parameters,'Value',1,'BlockPath',[harness '/Verification Mode']);
+end
+for k = 1:numel(scenarios)
+    checkCancel();
+    scenario = char(scenarios(k));
+    iteration = sltestiteration;
+    setTestParam(iteration, 'SignalEditorScenario', scenario);
+    if integration
+        setTestParam(iteration, 'ParameterSet', 'Integration Test');
+    end
+    addIteration(tc, iteration, scenario);
+end
+end
+
 function enableIterations(iterations, enabled)
 for k = 1:numel(iterations)
     iterations(k).Enabled = enabled(k);
@@ -2995,7 +3036,7 @@ else
 end
 end
 
-function verifyHarnessMatBeforeRun(harnessFile, selected)
+function verifyHarnessMatBeforeRun(harnessFile, selected, integration)
 %VERIFYHARNESSMATBEFORERUN Guard against stale MAT link or missing scenarios.
 if ~isfile(harnessFile)
     error('BusHarnessApp:MissingHarness', 'Harness file is missing.');
@@ -3020,5 +3061,31 @@ if ~isempty(missing)
     error('BusHarnessApp:MissingScenario', ...
         'Selected scenario(s) missing in current Signal Editor MAT: %s. Reload or Build Test.', ...
         strjoin(cellstr(missing),', '));
+end
+if integration
+    step = str2double(get_param(harness,'FixedStep'));
+    period = get_param([harness '/Verification Mode'],'UserData');
+    if ~isfinite(step) || step <= 0 || ~isscalar(period) || ~isfinite(period) || period <= 0
+        error('BusHarnessApp:IntegrationSampleTime', ...
+            'Integration Test requires valid harness and assessment sample times. Use Build Harness.');
+    end
+    tolerance = min(step,period)*1e-6;
+    for name = reshape(string(selected),1,[])
+        stored = load(char(linked),char(name));
+        [~, events] = outputComparisonSignals(stored.(char(name)));
+        for event = events
+            times = double(event.Track.Time(:));
+            points = times(times == double(event.Track.Data(:)));
+            offGrid = find(abs(points - round(points/step)*step) > tolerance | ...
+                abs(points - round(points/period)*period) > tolerance,1);
+            if ~isempty(offGrid)
+                error('BusHarnessApp:IntegrationSampleTime', ...
+                    ['Testcase "%s", %s.%s: output checkpoint %.15g ms is off the sample grid ' ...
+                     '(harness %.15g ms, assessment %.15g ms).'], ...
+                    char(name), char(event.Bus), char(event.Signal), ...
+                    1000*points(offGrid),1000*step,1000*period);
+            end
+        end
+    end
 end
 end

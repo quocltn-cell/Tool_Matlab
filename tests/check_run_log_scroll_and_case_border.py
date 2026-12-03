@@ -1,7 +1,7 @@
 """Regression: scrollable Run Log, bordered imported testcase rows."""
 from pathlib import Path
 s = (Path(__file__).resolve().parents[1]/'BusHarnessApp.m').read_text(encoding='utf-8')
-assert "testLayout = uigridlayout(testTab, [4 3]" in s
+assert "testLayout = uigridlayout(unitTestTab, [4 3]" in s
 assert "'RowHeight', {30, '1x', 8, '1x'}" in s
 assert "verticalSplit = uipanel(testLayout" in s
 assert "horizontalSplit = uipanel(testLayout" in s

@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.10.0] - 2026-12-03
+
+### Added
+- Add an Integration Test tab for single-sample output checks at Excel checkpoints.
+
 ## [1.9.6] - 2026-12-03
 
 ### Fixed

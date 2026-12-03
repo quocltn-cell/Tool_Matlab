@@ -4,7 +4,7 @@ Run: python tests/check_run_monitor.py
 from pathlib import Path
 s = (Path(__file__).resolve().parents[1] / 'BusHarnessApp.m').read_text()
 for snippet in (
-    "testLayout = uigridlayout(testTab, [4 3]",
+    "testLayout = uigridlayout(unitTestTab, [4 3]",
     "testcases.Layout.Row = [2 4]",
     "verticalSplit.Layout.Column = 2;",
     "horizontalSplit.Layout.Row = 3;",

@@ -1,4 +1,10 @@
-# Simulink Testing v1.9.6
+# Simulink Testing v1.10.0
+
+## v1.10.0 — Unit Test and Integration Test
+
+In **Run Test → Unit Test**, expected output checks remain active from their first Type O row and use the latest expectation for that signal. In **Run Test → Integration Test**, each Type O row checks that signal only at the specified simulation sample. For example, output checkpoints at an accumulated 100 ms and 300 ms evaluate once at each of those times. Match the accumulated Excel times to the model sample grid.
+
+For an existing project, use **Build Harness** and **Build Test** once to add Integration Test support. Both tabs share the harness, testcase selection and run settings. In **Data → Output**, Integration Test colors and markers represent the checkpoint samples.
 
 ## v1.9.2 — Fix feedback metadata storage
 

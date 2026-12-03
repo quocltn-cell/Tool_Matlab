@@ -8,7 +8,7 @@ inTab = uitab(tabs,'Title','Input');
 outTab = uitab(tabs,'Title','Output');
 state = struct('Names',strings(0,1),'Selected',1,'ScenarioFile','', ...
     'Results',struct('Name',{},'Status',{},'Signals',{}),'SampleTime',NaN, ...
-    'InputError','', 'ExcelInputs',struct('Name',{},'Signals',{}), ...
+    'InputError','', 'Integration',false, 'ExcelInputs',struct('Name',{},'Signals',{}), ...
     'InputChoices',strings(0,1),'CheckedSignals',strings(0,1), ...
     'ExcelOutputs',struct('Name',{},'Signals',{}), ...
     'OutputChoices',strings(0,1),'SelectedOutputCase','');
@@ -160,7 +160,8 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         safelyRebuildCases(1); safelyRebuildCases(2);
     end
 
-    function setResults(testResults, scenarioFile, sampleTime)
+    function setResults(testResults, scenarioFile, sampleTime, integration)
+        state.Integration = nargin >= 4 && integration;
         % A result is Name, Status, Signals with individual Name, Time, Data.
         state.Results = testResults;
         if isempty(testResults)
@@ -408,7 +409,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             [expected,~,comparisons] = cachedScenario(caseName);
             if isempty(expected), return; end
             expected = expected(contains(lower(string({expected.Name})),"_exp"));
-            paired = pairOutputs(state.Results(resultIndex).Signals,expected,comparisons);
+            paired = pairOutputs(state.Results(resultIndex).Signals,expected,comparisons,state.Integration);
             if isempty(paired), return; end
             [tStart,tEnd,hasTimeline] = scenarioInputTimeline(cachedScenario(caseName));
             redRows = [];
@@ -532,7 +533,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             if ~isempty(expected)
                 expected = expected(contains(lower(string({expected.Name})),"_exp"));
             end
-            signals = pairOutputs(state.Results(idx).Signals,expected,comparisons);
+            signals = pairOutputs(state.Results(idx).Signals,expected,comparisons,state.Integration);
             % Explain missing real Model output instead of presenting Expect
             % alone without stating that no comparison was possible.
             actualSignalNames = strings(0,1);
@@ -562,7 +563,8 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 for m=1:numel(actual)
                     signals(end+1,1) = struct('Name',string(actual(m).Name), ...
                         'ModelTime',actual(m).Time,'ModelData',actual(m).Data, ...
-                        'ExpectTime',[],'ExpectData',[], 'CompareTime',[], 'CompareData',[]); %#ok<AGROW>
+                        'ExpectTime',[],'ExpectData',[], 'CompareTime',[], 'CompareData',[], ...
+                        'Integration',state.Integration,'Checkpoints',[]); %#ok<AGROW>
                 end
             end
             if strlength(string(diagnostic))>0
@@ -1224,9 +1226,19 @@ try
     end
     % Dataset elements can be raw structs (not Signal objects); defer
     % naming and nested bus traversal to flattenTestSignals.
-    comparisons = outputComparisonSignals(data);
-    if ~isempty(comparisons)
-        data = removeElement(data,[comparisons.Index]);
+    [comparisons, events] = outputComparisonSignals(data);
+    if ~isempty(comparisons) || ~isempty(events)
+        data = removeElement(data,[comparisons.Index, events.Index]);
+    end
+    for k = 1:numel(comparisons)
+        comparisons(k).Checkpoints = [];
+        for event = events
+            if event.Bus == comparisons(k).Bus && event.Signal == comparisons(k).Signal
+                times = double(event.Track.Time(:));
+                comparisons(k).Checkpoints = times(times == double(event.Track.Data(:)));
+                break
+            end
+        end
     end
     signals = flattenTestSignals(data,"");
     if isempty(signals)
@@ -1237,11 +1249,12 @@ catch failure
 end
 end
 
-function paired = pairOutputs(actual,expected,comparisons)
+function paired = pairOutputs(actual,expected,comparisons,integration)
 %PAIROUTPUTS Pair verified Signal Editor *_Exp signals with logged outputs.
 % Use normalized char paths; never use string == '.' as a character-index
 % operation (that triggered the previous extractAfter/graphics-like error).
-paired = struct('Name',{},'ModelTime',{},'ModelData',{},'ExpectTime',{},'ExpectData',{},'CompareTime',{},'CompareData',{});
+paired = struct('Name',{},'ModelTime',{},'ModelData',{},'ExpectTime',{},'ExpectData',{},'CompareTime',{},'CompareData',{}, ...
+    'Integration',{},'Checkpoints',{});
 if isempty(expected), return; end
 actualNames = strings(numel(actual),1);
 for j=1:numel(actual)
@@ -1271,19 +1284,22 @@ for i=1:numel(expected)
     end
     compareTime = [];
     compareData = [];
+    checkpoints = [];
     name = regexprep(string(expected(i).Name), '\(\d+\)$', '');
     for j = 1:numel(comparisons)
         path = comparisons(j).Bus + "." + comparisons(j).Signal;
         if name == path || endsWith(name, "." + path)
             compareTime = comparisons(j).Track.Time;
             compareData = comparisons(j).Track.Data;
+            checkpoints = comparisons(j).Checkpoints;
             break
         end
     end
     paired(end+1,1) = struct('Name',displayName, ...
         'ModelTime',t,'ModelData',d, ...
         'ExpectTime',expected(i).Time, 'ExpectData',expected(i).Data, ...
-        'CompareTime',compareTime, 'CompareData',compareData); %#ok<AGROW>
+        'CompareTime',compareTime, 'CompareData',compareData, ...
+        'Integration',integration,'Checkpoints',checkpoints); %#ok<AGROW>
 end
 end
 
@@ -1303,20 +1319,25 @@ catch
     return
 end
 if isempty(modelTime) || isempty(expectTime), return; end
-if ~hasTimeline
-    % Without scenario inputs, compare the overlapping logged interval.
-    tStart = max(modelTime(1),expectTime(1));
-    tEnd = min(modelTime(end),expectTime(end));
+if pair.Integration
+    checkTimes = pair.Checkpoints;
+    if any(checkTimes > modelTime(end) + 1e-10), return; end
+else
+    if ~hasTimeline
+        % Without scenario inputs, compare the overlapping logged interval.
+        tStart = max(modelTime(1),expectTime(1));
+        tEnd = min(modelTime(end),expectTime(end));
+    end
+    if ~isfinite(tStart) || ~isfinite(tEnd) || tEnd < tStart, return; end
+    if modelTime(1) > tStart + 1e-10 || expectTime(1) > tStart + 1e-10
+        % A missing prefix must not be marked as equal.
+        return
+    end
+    checkTimes = unique([tStart; tEnd; ...
+        modelTime(modelTime>=tStart & modelTime<=tEnd); ...
+        expectTime(expectTime>=tStart & expectTime<=tEnd); ...
+        pair.CompareTime(pair.CompareTime>=tStart & pair.CompareTime<=tEnd)]);
 end
-if ~isfinite(tStart) || ~isfinite(tEnd) || tEnd < tStart, return; end
-if modelTime(1) > tStart + 1e-10 || expectTime(1) > tStart + 1e-10
-    % A missing prefix must not be marked as equal.
-    return
-end
-checkTimes = unique([tStart; tEnd; ...
-    modelTime(modelTime>=tStart & modelTime<=tEnd); ...
-    expectTime(expectTime>=tStart & expectTime<=tEnd); ...
-    pair.CompareTime(pair.CompareTime>=tStart & pair.CompareTime<=tEnd)]);
 % Guard against an unexpectedly massive logging dataset.
 if isempty(checkTimes) || numel(checkTimes)>200000, return; end
 mode = comparisonModeAt(pair,checkTimes);
@@ -1346,18 +1367,32 @@ end
 function drawMatching(ax,s,onClick)
 if isempty(s.ModelTime) || isempty(s.ExpectTime), return; end
 % Highlight recorded samples that satisfy the active comparison.
-t = unique([s.ModelTime(:);s.ExpectTime(:);s.CompareTime(:)]);
-if numel(t)>100000, return; end
-starts = t(1:end-1);
-ends = t(2:end);
+if s.Integration
+    starts = s.Checkpoints;
+    starts = starts(starts <= max(s.ModelTime) + 1e-10);
+else
+    t = unique([s.ModelTime(:);s.ExpectTime(:);s.CompareTime(:)]);
+    if numel(t)>100000, return; end
+    starts = t(1:end-1);
+    ends = t(2:end);
+end
 a = samplesAt(s.ModelTime,s.ModelData,starts);
 b = samplesAt(s.ExpectTime,s.ExpectData,starts);
 matched = isfinite(a) & isfinite(b) & matchesExpected(a,b,comparisonModeAt(s,starts));
 if ~any(matched), return; end
-% NaNs split the intervals without creating a graphics object per sample.
-x = [starts(matched).'; ends(matched).'; NaN(1,nnz(matched))];
-y = [a(matched).'; a(matched).'; NaN(1,nnz(matched))];
-line(ax,x(:),y(:),'Color',[0.12 0.66 0.30], ...
+marker = 'none';
+lineStyle = '-';
+if s.Integration
+    x = starts(matched);
+    y = a(matched);
+    marker = 'o';
+    lineStyle = 'none';
+else
+    % NaNs split the intervals without creating a graphics object per sample.
+    x = [starts(matched).'; ends(matched).'; NaN(1,nnz(matched))];
+    y = [a(matched).'; a(matched).'; NaN(1,nnz(matched))];
+end
+line(ax,x(:),y(:),'Color',[0.12 0.66 0.30], 'Marker',marker,'LineStyle',lineStyle, ...
     'LineWidth',2.4,'HitTest','on', ...
     'PickableParts','visible','ButtonDownFcn',onClick);
 end

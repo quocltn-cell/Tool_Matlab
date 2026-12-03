@@ -3,7 +3,7 @@ root=Path(__file__).resolve().parents[1]
 a=(root/'BusHarnessApp.m').read_text(encoding='utf-8')
 b=(root/'createBusTestHarness.m').read_text(encoding='utf-8')
 c=(root/'validateScenarioUpdate.m').read_text(encoding='utf-8')
-assert 'verifyHarnessMatBeforeRun(savedHarnessFile(), selected)' in a
+assert 'verifyHarnessMatBeforeRun(savedHarnessFile(), selected, integration)' in a
 assert 'compatibility = validateScenarioUpdate(string(matFile), scenarioData)' in b
 assert b.index('compatibility = validateScenarioUpdate') < b.index("staged = [tempname(folder) '.mat']")
 reload_body = b.split('function info = reloadSignalEditor(', 1)[1].split('function backupReloadFile(', 1)[0]
