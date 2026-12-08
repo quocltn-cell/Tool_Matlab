@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.13.2] - 2026-12-08
+
+### Fixed
+- Use timestamp-only ErrorLog filenames for saved operation errors.
+
 ## [1.13.1] - 2026-12-08
 
 ### Fixed

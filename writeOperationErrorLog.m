@@ -1,4 +1,4 @@
-function path = writeOperationErrorLog(projectRoot, operation, lines)
+function path = writeOperationErrorLog(projectRoot, lines)
 %WRITEOPERATIONERRORLOG Save a failed operation log as a new UTF-8 text file.
 folder = fullfile(projectRoot,'output');
 if ~isfolder(folder)
@@ -7,11 +7,9 @@ if ~isfolder(folder)
         error('BusHarnessApp:ErrorLogFolder','Cannot create "%s": %s',folder,detail);
     end
 end
+stamp = datetime('now','Format','yyyyMMdd_HHmmss_SSS','TimeZone','local');
 staged = [tempname(folder) '.tmp'];
-[~, suffix] = fileparts(staged);
-stamp = char(datetime('now','Format','yyyyMMdd_HHmmss_SSS'));
-prefix = regexprep(char(operation), '[^A-Za-z0-9]+', '_');
-path = fullfile(folder,[prefix '_Error_' stamp '_' suffix '.txt']);
+stagedCleanup = onCleanup(@() removeStagedLog(staged)); %#ok<NASGU>
 
 [fid, detail] = fopen(staged,'wb');
 if fid == -1
@@ -30,8 +28,28 @@ closed = fclose(fid);
 if count ~= numel(content) || closed ~= 0
     error('BusHarnessApp:ErrorLogWrite','Cannot write complete log to "%s": %s',staged,detail);
 end
-[ok, detail] = movefile(staged,path);
-if ~ok
-    error('BusHarnessApp:ErrorLogInstall','Cannot move "%s" to "%s": %s',staged,path,detail);
+% Reserve the name before replacing the empty file, even across app sessions.
+while true
+    path = fullfile(folder,['ErrorLog_' char(stamp) '.txt']);
+    destination = java.io.File(path);
+    if destination.createNewFile()
+        break
+    end
+    stamp = stamp + milliseconds(1);
+end
+try
+    [ok, detail] = movefile(staged,path,'f');
+    if ~ok
+        error('BusHarnessApp:ErrorLogInstall','Cannot move "%s" to "%s": %s',staged,path,detail);
+    end
+catch failure
+    destination.delete();
+    rethrow(failure);
+end
+end
+
+function removeStagedLog(staged)
+if isfile(staged)
+    delete(staged);
 end
 end

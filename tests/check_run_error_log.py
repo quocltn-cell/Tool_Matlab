@@ -14,12 +14,12 @@ assert "buildFailureLines(failure, 'Run Test failed')" in run
 assert "logResultDiagnostics(details(j), \"Partial iteration " in run
 assert run.count("saveRunErrorLog(selected);") == 2
 assert "if runHadFailures" in run
-assert "writeOperationErrorLog(projectRoot,operation,[logHeader; \"\"; string(logText(:))])" in run
+assert "writeOperationErrorLog(projectRoot,[logHeader; \"\"; string(logText(:))])" in run
 assert "captureCommandDiagnostics(@() run(tc))" in runner
 assert "getTestCaseResults(current(k))" in runner and "current(k) == previous" in runner
 assert "sldiagviewer.diary(file)" in viewer and "sldiagviewer.diary('off')" in viewer
 assert "fullfile(projectRoot,'output')" in writer
-assert "'_Error_'" in writer and "'UTF-8'" in writer
+assert "'ErrorLog_' char(stamp) '.txt'" in writer and "'UTF-8'" in writer
 build = app.split("function processHarness", 1)[1].split("function switchTestMode", 1)[0]
 assert build.index("startDiagnosticCapture()") < build.index("readHarnessExcelNames")
 assert "captureCommandDiagnostics(@generateHarness)" in build

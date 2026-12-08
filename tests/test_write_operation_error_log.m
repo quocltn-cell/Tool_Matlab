@@ -4,15 +4,16 @@ root = tempname;
 mkdir(root);
 cleanup = onCleanup(@() rmdir(root,'s')); %#ok<NASGU>
 text = ["Run Test failed"; "  Cause 1: Lỗi bus"; "    Chân ra 2"];
-first = writeOperationErrorLog(root,"Run Test",text);
-second = writeOperationErrorLog(root,"Run Test",repmat("Another run",2,1));
+first = writeOperationErrorLog(root,text);
+second = writeOperationErrorLog(root,repmat("Another run",2,1));
 
 assert(strcmp(fileparts(first),fullfile(root,'output')));
-build = writeOperationErrorLog(root,"Build Harness",text);
-load = writeOperationErrorLog(root,"Load Testcase to Harness",text);
-assert(startsWith(string(build),string(fullfile(root,'output','Build_Harness_Error_'))));
-assert(startsWith(string(load),string(fullfile(root,'output','Load_Testcase_to_Harness_Error_'))));
-assert(endsWith(first,'.txt') && ~strcmp(first,second));
+assert(~strcmp(first,second));
+for path = {first,second}
+    [~,name,extension] = fileparts(path{1});
+    assert(~isempty(regexp([name extension], ...
+        '^ErrorLog_\d{8}_\d{6}_\d{3}\.txt$', 'once')));
+end
 fid = fopen(first,'rb');
 fileCleanup = onCleanup(@() fclose(fid)); %#ok<NASGU>
 bytes = fread(fid,Inf,'*uint8').';

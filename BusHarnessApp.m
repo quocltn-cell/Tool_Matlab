@@ -1831,7 +1831,7 @@ renderRunLog();
             if ~isempty(selected)
                 logHeader(end+1,1) = "Selected testcases: " + join(selected(:).',", ");
             end
-            path = writeOperationErrorLog(projectRoot,operation,[logHeader; ""; string(logText(:))]);
+            path = writeOperationErrorLog(projectRoot,[logHeader; ""; string(logText(:))]);
             append("Error log saved: " + string(path));
         catch failure
             append(buildFailureLines(failure,"Could not save " + operation + " error log"));
