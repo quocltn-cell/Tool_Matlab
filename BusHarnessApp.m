@@ -34,7 +34,10 @@ commonPaths = {};
 pendingCatalog = struct('Kind',{},'File',{},'Sheet',{},'Name',{});
 projectFile = '';
 project = emptyProject();
-app = uifigure('Name', 'Simulink Testing', ...
+pinSupported = ~verLessThan('matlab','9.10'); % uifigure always-on-top since R2021a.
+windowStyle = 'normal';
+if pinSupported, windowStyle = 'alwaysontop'; end
+app = uifigure('Name', 'Simulink Testing', 'WindowStyle', windowStyle, ...
     'Position', [110 110 1060 740], 'Color', paper, ...
     'CloseRequestFcn', @closeApp);
 layout = uigridlayout(app, [4 1]);
@@ -44,7 +47,7 @@ layout.RowSpacing = 0;
 layout.BackgroundColor = paper;
 
 header = uipanel(layout, 'BackgroundColor', navy, 'BorderType', 'none');
-headerGrid = uigridlayout(header, [1 2], 'ColumnWidth', {128, '1x'}, ...
+headerGrid = uigridlayout(header, [1 3], 'ColumnWidth', {128, '1x', 116}, ...
     'Padding', [12 10 16 10], 'ColumnSpacing', 16, ...
     'BackgroundColor', navy);
 menuButton = uibutton(headerGrid, 'Text', char("MENU  " + string(char(9662))), ...
@@ -53,6 +56,13 @@ menuButton = uibutton(headerGrid, 'Text', char("MENU  " + string(char(9662))), .
     'ButtonPushedFcn', @showMenu);
 uilabel(headerGrid, 'Text', 'Simulink Test Tool', ...
     'FontSize', 21, 'FontWeight', 'bold', 'FontColor', [1 1 1]);
+pinCheckbox = uicheckbox(headerGrid, 'Text', 'Always on top', ...
+    'Value', pinSupported, 'Enable', matlab.lang.OnOffSwitchState(pinSupported), ...
+    'FontColor', [1 1 1], 'Tooltip', 'Keep this tool above other windows', ...
+    'ValueChangedFcn', @(~, ~) applyWindowPin());
+if ~pinSupported
+    pinCheckbox.Tooltip = 'Always on top requires MATLAB R2021a or later';
+end
 
 tabs = uitabgroup(layout, 'Visible', 'off');
 tabs.Layout.Row = 2;
@@ -356,8 +366,30 @@ renderRunLog();
         action(source, event);
     end
 
+    function applyWindowPin()
+        if ~pinSupported || ~isvalid(app), return; end
+        if pinCheckbox.Value
+            app.WindowStyle = 'alwaysontop';
+        else
+            app.WindowStyle = 'normal';
+        end
+    end
+
+    function restorePin = suspendWindowPin()
+        % Native and separate modal dialogs need to appear above the app.
+        if strcmp(app.WindowStyle,'alwaysontop')
+            app.WindowStyle = 'normal';
+        end
+        restorePin = onCleanup(@applyWindowPin);
+    end
+
+    function [file, folder] = showFileDialog(dialogFunction, varargin)
+        restorePin = suspendWindowPin(); %#ok<NASGU>
+        [file, folder] = dialogFunction(varargin{:});
+    end
+
     function newProject(~, ~)
-        [name, root] = uiputfile({'*.prj', 'Simulink Testing project (*.prj)'}, ...
+        [name, root] = showFileDialog(@uiputfile, {'*.prj', 'Simulink Testing project (*.prj)'}, ...
             'New Project', fullfile(pwd, 'project.prj'));
         if isequal(name, 0)
             return
@@ -394,7 +426,7 @@ renderRunLog();
     end
 
     function openProject(~, ~)
-        [name, root] = uigetfile({'*.prj;project.json', 'Simulink Testing projects (*.prj, project.json)'}, ...
+        [name, root] = showFileDialog(@uigetfile, {'*.prj;project.json', 'Simulink Testing projects (*.prj, project.json)'}, ...
             'Open Project', pwd);
         if isequal(name, 0)
             return
@@ -542,7 +574,7 @@ renderRunLog();
     end
 
     function chooseModel(~, ~)
-        [name, folder] = uigetfile({'*.slx;*.mdl', 'Model Simulink (*.slx, *.mdl)'}, ...
+        [name, folder] = showFileDialog(@uigetfile, {'*.slx;*.mdl', 'Model Simulink (*.slx, *.mdl)'}, ...
             'Select Model', pwd);
         if ~isequal(name, 0)
             modelPath = fullfile(folder, name);
@@ -586,7 +618,7 @@ renderRunLog();
         if busy
             return
         end
-        [names, folder] = uigetfile({'*.xlsx;*.xls;*.xlsm', 'Excel files'}, ...
+        [names, folder] = showFileDialog(@uigetfile, {'*.xlsx;*.xls;*.xlsm', 'Excel files'}, ...
             ['Select ' label], pwd, 'MultiSelect', 'on');
         if isequal(names, 0)
             return
@@ -2029,9 +2061,9 @@ renderRunLog();
         % The native Test Manager Report dialog is not exposed by a
         % documented public MATLAB API. This dialog uses the supported
         % sltest.testmanager.report() API with equivalent common options.
-        dlg = uifigure('Name', 'Generate Test Report', ...
-            'Position', [280 180 500 510], 'Resize', 'off', ...
-            'WindowStyle', 'modal');
+        restorePin = suspendWindowPin(); %#ok<NASGU>
+        dlg = uifigure('Name', 'Generate Test Report', 'WindowStyle', 'modal', ...
+            'Position', [280 180 500 510], 'Resize', 'off');
         grid = uigridlayout(dlg, [11 2], ...
             'RowHeight', {30,30,30,30,30,30,30,30,30,'1x',38}, ...
             'ColumnWidth', {173,'1x'}, 'RowSpacing', 7, ...
@@ -2071,6 +2103,7 @@ renderRunLog();
         dlg.CloseRequestFcn = @cancelReport;
         uibutton(buttons, 'Text', 'Generate', 'BackgroundColor', blue, ...
             'FontColor', [1 1 1], 'ButtonPushedFcn', @generateReport);
+        uiwait(dlg);
 
         function openTestManager(~, ~)
             try
@@ -2502,7 +2535,7 @@ renderRunLog();
         try
             file = savedHarnessFile();
             if isempty(file)
-                [name, folder] = uigetfile( ...
+                [name, folder] = showFileDialog(@uigetfile, ...
                     {'*.slx;*.mdl', 'Simulink Models (*.slx, *.mdl)'}, 'Open Harness', harnessPickerFolder());
                 if isequal(name, 0)
                     return

@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.13.0] - 2026-12-08
+
+### Added
+- Keep the Simulink Testing window on top by default, with a toggle in the header.
+
 ## [1.12.0] - 2026-12-03
 
 ### Added
