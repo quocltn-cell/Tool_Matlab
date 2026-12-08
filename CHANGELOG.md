@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.13.1] - 2026-12-08
+
+### Fixed
+- Copy the source model fixed-point net slope setting into generated harnesses.
+
 ## [1.13.0] - 2026-12-08
 
 ### Added

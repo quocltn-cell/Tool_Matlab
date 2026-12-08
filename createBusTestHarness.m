@@ -147,6 +147,8 @@ try
         end
     end
     checkCancel();
+    % Simulink requires this fixed-point option to match across a model reference.
+    useDivisionForNetSlope = get_param(model, 'UseDivisionForNetSlopeComputation');
     beforeBuild();
     if harnessNameTaken(harness, outputFolder)
         error('BusHarness:NameConflict', 'A model or input file for "%s" already exists.', harness);
@@ -157,6 +159,7 @@ try
     end
     new_system(harness, 'Model');
     created = true;
+    set_param(harness, 'UseDivisionForNetSlopeComputation', useDivisionForNetSlope);
     set_param(harness, 'SolverType', 'Fixed-step', 'Solver', 'FixedStepDiscrete', ...
         'FixedStep', num2str(sourceStep,17));
     if ~isempty(dictionaryName)

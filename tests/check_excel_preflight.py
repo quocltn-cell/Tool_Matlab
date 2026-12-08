@@ -13,8 +13,12 @@ assert process.index('selectedCases = allCases') < process.index('generatedInfo 
 assert generator.index('cases = readHarnessExcel') < generator.index('load_system(char(model))')
 assert generator.index('buildExcelScenarios(cases, inputs') < generator.index('beforeBuild();')
 assert generator.index('beforeBuild();') < generator.index('new_system(harness')
+read_slope = generator.index("useDivisionForNetSlope = get_param(model, 'UseDivisionForNetSlopeComputation')")
+write_slope = generator.index("set_param(harness, 'UseDivisionForNetSlopeComputation', useDivisionForNetSlope)")
+assert read_slope < generator.index('beforeBuild();')
+assert generator.index('new_system(harness') < write_slope < generator.index("set_param(harness, 'SimulationCommand', 'update')")
 assert generator.index('beforeBuild();') < generator.index("save(matFile, '-struct', 'scenarioData')")
 assert 'checkCancel, selectedCases, @prepareReplacement' in replacement
 assert 'publishMergedWorkbook();' in prepare and 'close_system(char(oldName),0)' in prepare
 assert 'movefile(mergedBackup, mergedFile' in process
-print('PASS: Excel structure and selected signal data checked before build and replacement')
+print('PASS: Excel structure and selected signal data checked before build and replacement; fixed-point settings copied before update')
