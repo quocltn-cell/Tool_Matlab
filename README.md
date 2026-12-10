@@ -1,10 +1,14 @@
-# Simulink Testing v1.13.3
+# Simulink Testing v1.14.0
 
 ## v1.10.1 — Integration Test verification intervals
 
 An output row (Type O) enables verification of that signal from its accumulated time up to, but excluding, the next change in the Excel Time column. Blank Time and zero-delay rows stay in the current time group. A time-only row or an input row with a positive delay also ends the previous group. An output at the final timestamp is checked through the end of its testcase. Unit Test keeps its previous behavior.
 
 Run **Build Harness** and **Build Test** once to use the updated Integration Test with an existing project.
+
+## v1.14.0 — Update testcase interfaces in the existing harness while preserving custom blocks and connected signals.
+
+- Release type: **MINOR**.
 
 ## v1.13.3 — Show the Integration output verification verdict for each iteration alongside its overall Test Manager outcome.
 
@@ -273,7 +277,7 @@ Both **Build Harness** and **Reload Testcase** use the same parsing, time grid, 
 
 - **Reload Testcase** refreshes the Excel File/Sheet/Testcase list and automatically updates every already-imported scenario in the Signal Editor MAT using current Excel Value/Time. No checkbox selection is required for this fast path.
 - The MAT-only path validates signal names, datatypes, dimensions and bus structure before writing; it preserves the harness model, existing unselected MAT scenarios and its Fast Restart setting. New scenarios are not imported automatically; the Build Log identifies that a structural import is needed.
-- **Load Testcase to Harness** now explicitly asks for confirmation before rebuilding the harness with **all Excel testcases**. Rebuild is reserved for structural changes and requires Build Test afterward to refresh iterations.
+- **Load Testcase to Harness** updates the saved harness in place using all Excel testcases. Save manual edits and stop simulation first. The tool refreshes Model block ports, replaces Signal Editor and Test Assessment, and reconnects retained editor signals. Use Build Test when the iteration list changes.
 - If no harness exists, Reload Testcase only refreshes the Excel list and directs the user to Build Harness.
 - Actual Signal Editor MAT cache refresh and compile reuse between separate Test Manager runs require MATLAB runtime testing.
 

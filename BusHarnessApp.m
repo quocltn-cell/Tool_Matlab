@@ -121,7 +121,7 @@ refreshExcelButton = uibutton(actions, 'Text', 'Reload Testcase', ...
     'Tooltip', 'Refresh Excel testcases and automatically update compatible scenarios in the Signal Editor MAT', ...
     'ButtonPushedFcn', @reloadExcelPreview);
 reloadButton = uibutton(actions, 'Text', 'Load Testcase to Harness', 'Enable', 'off', ...
-    'Tooltip', 'Rebuild the harness when testcase signals, datatypes or bus interfaces change', ...
+    'Tooltip', 'Update testcase signals, model ports and Test Assessment in the current harness', ...
     'ButtonPushedFcn', @loadTestcaseToHarness);
 buildButton = uibutton(actions, 'Text', 'Build Harness', 'BackgroundColor', blue, ...
     'FontColor', [1 1 1], 'FontWeight', 'bold', 'ButtonPushedFcn', @(~, ~) processHarness(false));
@@ -839,18 +839,16 @@ renderRunLog();
     end
 
     function loadTestcaseToHarness(~, ~)
-        % Structural changes require a deliberate harness rebuild. This
-        % invalidates initialized Fast Restart and previous Test Manager
-        % iterations; never do so through the lightweight Reload button.
+        % Structural updates operate on the saved harness and all Excel cases.
         if busy, return; end
         choice = uiconfirm(app, ...
-            ['Load Testcase to Harness rebuilds the harness from ALL Excel testcases. ' ...
-             'This may invalidate Fast Restart compiled state. ' ...
-             'After rebuilding, use Build Test to update Test Manager iterations. Continue?'], ...
-            'Rebuild Harness from Testcases', ...
-            'Options',{'Rebuild','Cancel'},'DefaultOption','Cancel', ...
+            ['Update Signal Editor and Test Assessment from all Excel testcases? ' ...
+             'Save your harness edits first. ' ...
+             'Use Build Test afterward if the testcase list changes.'], ...
+            'Update Existing Harness', ...
+            'Options',{'Update','Cancel'},'DefaultOption','Cancel', ...
             'CancelOption','Cancel');
-        if strcmp(choice,'Rebuild')
+        if strcmp(choice,'Update')
             processHarness(false, true);
         end
     end
@@ -1060,7 +1058,7 @@ renderRunLog();
                     availableNames = harnessScenarioNames(excelNames);
                     selected = excelNames(ismember(availableNames,currentMatNames));
                 else
-                    % A structural rebuild preserves every Excel testcase.
+                    % Update the interface for every Excel testcase.
                     selected = excelNames;
                 end
             end
@@ -1085,7 +1083,7 @@ renderRunLog();
                 error('BusHarnessApp:ImportSelection', 'No compatible existing testcase is available for this operation. Build Harness or use Load Testcase to Harness.');
             end
             requireFile(model, [".slx", ".mdl"], 'model');
-            requireHarnessFunction('createBusTestHarness',7 + 2*~reload);
+            requireHarnessFunction('createBusTestHarness',7 + 2*~reload + (~reload && updateAll));
             [saved, saveFailure] = saveSelection();
             if ~saved
                 rethrow(saveFailure);
@@ -1100,7 +1098,7 @@ renderRunLog();
             % Load to Harness updates the existing Signal Editor MAT file; Build Harness
             % rebuilds the ONLY generated harness for the selected model.
             existingHarness = string(savedHarnessFile());
-            if reload && (existingHarness == "" || ~isfile(existingHarness))
+            if (reload || updateAll) && (existingHarness == "" || ~isfile(existingHarness))
                 error('BusHarnessApp:MissingHarness', ...
                     'No existing harness found. Use Build Harness first.');
             end
@@ -1148,7 +1146,7 @@ renderRunLog();
                 end
             elseif updateAll
                 buildLogArea.Value = {'Load Testcase to Harness Successful'; ...
-                    sprintf('Harness rebuilt with %d testcase(s)',total); ...
+                    sprintf('Updated Signal Editor and Test Assessment with %d testcase(s)',total); ...
                     'Use Build Test to refresh Test Manager iterations.'};
             else
                 buildLogArea.Value = {'Build Harness Successful'; ...
@@ -1225,6 +1223,10 @@ renderRunLog();
                 publishMergedWorkbook();
                 stepProgress(55,'Updating Signal Editor MAT');
                 generatedInfo = createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness, @checkCancel);
+            elseif updateAll
+                stepProgress(30,'Checking Excel and updating the existing harness interface');
+                generatedInfo = createBusTestHarness(model, "", mergedPaths, outputFolder, "", ...
+                    existingHarness, @checkCancel, selectedCases, @publishMergedWorkbook, true);
             else
                 stepProgress(30,'Checking Excel signals and values against the source model');
                 generatedInfo = buildSingleHarness(model, mergedPaths, outputFolder, @checkCancel, ...
@@ -1243,7 +1245,9 @@ renderRunLog();
                 copyfile(mergedPaths, mergedBackup);
             end
             mergedFile = writeMergedWorkbook(merged, selected, outputFolder, excel, @checkCancel);
-            if ~reload
+            if updateAll && ~reload
+                stepProgress(55,'Excel validation passed. Updating harness ports and assessments');
+            elseif ~reload
                 stepProgress(55,'Excel validation passed. Building harness');
             end
         end

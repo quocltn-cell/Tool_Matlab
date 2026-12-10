@@ -22,4 +22,10 @@ assert "MAT scenarios updated:" in load
 assert "dataViewer.clear();" in load
 assert "function info = reloadSignalEditor" in helper
 assert "save(staged, '-struct', 'scenarioData')" in helper
-print("PASS: Reload updates MAT automatically; structural button rebuilds after confirmation")
+update = load.split("function generatedInfo = generateHarness()",1)[1].split("elseif updateAll",1)[1].split("else",1)[0]
+assert "existingHarness, @checkCancel, selectedCases, @publishMergedWorkbook, true" in update
+assert "buildSingleHarness" not in update
+assert "Simulink.ModelReference.refresh(cut)" in helper
+assert "idx = find(keys == wire.Key)" in helper
+assert "copyfile(fullfile(backup,matName),matFile,'f')" in helper
+print("PASS: structural update targets the existing harness and restores named editor connections")

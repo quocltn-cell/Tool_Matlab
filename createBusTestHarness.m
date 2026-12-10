@@ -1,4 +1,4 @@
-function info = createBusTestHarness(model, harnessName, excelFile, outputFolder, commonFiles, existingHarness, checkCancel, preparedCases, beforeBuild)
+function info = createBusTestHarness(model, harnessName, excelFile, outputFolder, commonFiles, existingHarness, checkCancel, preparedCases, beforeBuild, updateInterface)
 %CREATEBUSTESTHARNESS Create a standalone simulation model around a Model block.
 %   info = createBusTestHarness() opens a dialog for the model and Excel file.
 %   info = createBusTestHarness(model, "", excelFile) imports Excel without the UI.
@@ -20,6 +20,7 @@ arguments
     checkCancel (1,1) function_handle = @() []
     preparedCases struct = struct([])
     beforeBuild (1,1) function_handle = @() []
+    updateInterface (1,1) logical = false
 end
 
 toolVersion = simulinkTestingVersion();
@@ -39,7 +40,7 @@ checkCancel();
 
 % A MAT-only Reload must NEVER load/compile/query the referenced model:
 % it can already be part of the harness's Fast Restart compiled hierarchy.
-if existingHarness ~= ""
+if existingHarness ~= "" && ~updateInterface
     [~, sourceModelName] = fileparts(char(model));
     if isempty(sourceModelName)
         error('BusHarness:ModelName', 'Cannot identify the referenced model name.');
@@ -80,6 +81,28 @@ end
 harnessFile = fullfile(outputFolder, [harness '.slx']);
 matName = [harness '_Inputs.mat'];
 matFile = fullfile(outputFolder, matName);
+
+backup = '';
+existingWires = struct('Key',{},'Destination',{});
+editorPosition = [];
+assessmentPosition = [];
+oldActualSources = [];
+if updateInterface
+    [found, target] = fileattrib(char(existingHarness));
+    if ~found, error('BusHarness:MissingHarness','Build Harness first.'); end
+    harnessFile = target.Name;
+    [outputFolder,harness,harnessExt] = fileparts(harnessFile);
+    matName = [harness '_Inputs.mat'];
+    matFile = fullfile(outputFolder,matName);
+    load_system(harnessFile);
+    cut = [harness '/Model Under Test'];
+    if ~strcmpi(get_param(harness,'FileName'),harnessFile) || ~strcmp(get_param(cut,'ModelName'),model)
+        error('BusHarness:WrongHarness','The open harness does not match the selected model and file.');
+    end
+    if ~strcmp(get_param(harness,'SimulationStatus'),'stopped') || strcmp(get_param(harness,'Dirty'),'on')
+        error('BusHarness:SaveHarness','Stop simulation and save your harness edits before updating testcase connections.');
+    end
+end
 
 created = false;
 wroteMat = false;
@@ -150,27 +173,58 @@ try
     % Simulink requires this fixed-point option to match across a model reference.
     useDivisionForNetSlope = get_param(model, 'UseDivisionForNetSlopeComputation');
     beforeBuild();
-    if harnessNameTaken(harness, outputFolder)
-        error('BusHarness:NameConflict', 'A model or input file for "%s" already exists.', harness);
-    end
-    if bdIsLoaded(harness)
-        error('BusHarness:LoadedNameConflict', ...
-            'Close the loaded model "%s" before Build Harness.', harness);
-    end
-    new_system(harness, 'Model');
-    created = true;
-    set_param(harness, 'UseDivisionForNetSlopeComputation', useDivisionForNetSlope);
-    set_param(harness, 'SolverType', 'Fixed-step', 'Solver', 'FixedStepDiscrete', ...
-        'FixedStep', num2str(sourceStep,17));
-    if ~isempty(dictionaryName)
-        set_param(harness, 'DataDictionary', dictionaryName);
-    end
-    cut = add_block('simulink/Ports & Subsystems/Model', [harness '/Model Under Test'], ...
-        'ModelName', model, 'Position', [385 100 565 260]);
-    if any(feedback)
-        % Persist feedback aliases on the Model block for MAT-only reload.
-        set_param(cut, 'UserData', struct('FeedbackInputNames',feedbackNames), ...
-            'UserDataPersistent', 'on');
+    if updateInterface
+        backup = tempname(outputFolder);
+        mkdir(backup);
+        copyfile(harnessFile,backup);
+        if isfile(matFile), copyfile(matFile,backup); end
+        editStarted = true;
+        connections = get_param(cut,'PortConnectivity');
+        Simulink.ModelReference.refresh(cut);
+        verifyExistingConnections(connections,get_param(cut,'PortConnectivity'));
+        [existingWires,editorPosition,assessmentPosition,oldActualSources] = ...
+            inspectHarnessConnections(harness,matFile,outputs);
+        for block = ["Test Assessment","Signal Editor"]
+            path = [harness '/' char(block)];
+            if getSimulinkBlockHandle(path) >= 0
+                handles = get_param(path,'PortHandles');
+                for port = reshape(handles.Inport,1,[])
+                    line = get_param(port,'Line');
+                    if line ~= -1
+                        src = get_param(line,'SrcPortHandle');
+                        if src > 0, delete_line(harness,src,port); end
+                    end
+                end
+                for port = reshape(handles.Outport,1,[])
+                    line = get_param(port,'Line');
+                    if line ~= -1, delete_line(line); end
+                end
+                delete_block(path);
+            end
+        end
+    else
+        if harnessNameTaken(harness, outputFolder)
+            error('BusHarness:NameConflict', 'A model or input file for "%s" already exists.', harness);
+        end
+        if bdIsLoaded(harness)
+            error('BusHarness:LoadedNameConflict', ...
+                'Close the loaded model "%s" before Build Harness.', harness);
+        end
+        new_system(harness, 'Model');
+        created = true;
+        set_param(harness, 'UseDivisionForNetSlopeComputation', useDivisionForNetSlope);
+        set_param(harness, 'SolverType', 'Fixed-step', 'Solver', 'FixedStepDiscrete', ...
+            'FixedStep', num2str(sourceStep,17));
+        if ~isempty(dictionaryName)
+            set_param(harness, 'DataDictionary', dictionaryName);
+        end
+        cut = add_block('simulink/Ports & Subsystems/Model', [harness '/Model Under Test'], ...
+            'ModelName', model, 'Position', [385 100 565 260]);
+        if any(feedback)
+            % Persist feedback aliases on the Model block for MAT-only reload.
+            set_param(cut, 'UserData', struct('FeedbackInputNames',feedbackNames), ...
+                'UserDataPersistent', 'on');
+        end
     end
     ports = get_param(cut, 'PortHandles');
     if numel(ports.Inport) ~= numel(inputs) || numel(ports.Outport) ~= numel(outputs)
@@ -181,19 +235,26 @@ try
     eventTypes = repmat("double",numel(eventNames),1);
     editorTypes = [inputTypes(busInputs); expectedTypes(:); comparisonTypes; eventTypes];
     assessment = [harness '/Test Assessment'];
-    set_param(harness, 'Description', ...
-        char("Generated by createBusTestHarness v" + toolVersion));
+    if ~updateInterface
+        set_param(harness, 'Description', char("Generated by createBusTestHarness v" + toolVersion));
+    end
+    if isempty(editorTypes) && ~isempty(existingWires)
+        error('BusHarness:ConnectedSignal','The existing Signal Editor has connections but the updated interface has no signals.');
+    end
     if ~isempty(editorTypes)
         wroteMat = true;
         save(matFile, '-struct', 'scenarioData');
         editor = add_block('simulink/Sources/Signal Editor', [harness '/Signal Editor'], ...
             'Position', [65 100 220 100+max(55, 25*numel(editorTypes))]);
+        if ~isempty(editorPosition), set_param(editor,'Position',editorPosition); end
         editorPath = getfullname(editor);
         set_param(editor, 'Filename', matFile);
         % Rebase the MAT path when this harness is loaded from another folder.
+        if ~updateInterface || isempty(get_param(harness,'PostLoadFcn'))
         set_param(harness, 'PostLoadFcn', sprintf([ ...
             'set_param(''%s/Signal Editor'', ''Filename'', ' ...
             'fullfile(fileparts(get_param(''%s'', ''FileName'')), ''%s''));'], harness, harness, matName));
+        end
         set_param(editor, 'ActiveScenario', char(scenarioLabels(1)));
         if isfield(get_param(editor, 'DialogParameters'), 'SignalPropertySource')
             set_param(editor, 'SignalPropertySource', 'Dialog parameters');
@@ -216,15 +277,35 @@ try
         if numel(editorOutputs) ~= numel(editorTypes)
             error('BusHarness:EditorMapping', 'Signal Editor port count does not match the scenario buses.');
         end
+        if updateInterface
+            keys = editorSignalKeys(scenarioData.(char(scenarioLabels(1))));
+            for wire = existingWires
+                idx = find(keys == wire.Key);
+                if numel(idx) ~= 1
+                    error('BusHarness:ConnectedSignal','Cannot remove Signal Editor signal "%s": it is wired to %s.', ...
+                        wire.Key,get_param(wire.Destination,'Parent'));
+                end
+                add_line(harness,editorOutputs(idx),wire.Destination,'autorouting','on');
+            end
+        end
         for k = 1:numel(busInputs)
+            if updateInterface && get_param(ports.Inport(busInputs(k)),'Line') ~= -1, continue; end
             add_line(harness, editorPorts.Outport(k), ports.Inport(busInputs(k)), 'autorouting', 'on');
         end
     end
 
     add_block('sltestlib/Test Assessment', assessment, ...
         'Position', [810 100 975 100+max(55, 25*(nnz(outputBus)+numel(expectedNames)))]);
-    symbols = connectAssessmentInputs(harness, assessment, ports.Outport, outputTypes, ...
-        outputBus, reshape([outputs.Adapt], [], 1), outputNames);
+    if ~isempty(assessmentPosition), set_param(assessment,'Position',assessmentPosition); end
+    actualSources = ports.Outport;
+    adapt = reshape([outputs.Adapt], [], 1);
+    if updateInterface
+        keep = oldActualSources > 0;
+        actualSources(keep) = oldActualSources(keep);
+        adapt(keep) = false;
+    end
+    symbols = connectAssessmentInputs(harness, assessment, actualSources, outputTypes, ...
+        outputBus, adapt, outputNames);
 
     expectedSymbols = strings(0,1);
     if ~isempty(expectedNames)
@@ -244,8 +325,11 @@ try
         eventSymbols = connectAssessmentInputs(harness, assessment, eventPorts, ...
             eventTypes, true(numel(eventPorts),1), false(numel(eventPorts),1), eventNames);
         period = verifySampleTime(cases, inputs(runnable));
+        checkMode = getSimulinkBlockHandle([harness '/Verification Mode']);
+        if checkMode < 0
         checkMode = add_block('simulink/Sources/Constant',[harness '/Verification Mode'], ...
             'Position',[660 55 705 85],'Value','0');
+        end
         set_param(checkMode,'UserData',period,'UserDataPersistent','on');
         checkModePorts = get_param(checkMode,'PortHandles');
         checkModeSymbol = connectAssessmentInputs(harness, assessment, checkModePorts.Outport, ...
@@ -257,20 +341,39 @@ try
     end
 
     sourceY = 180 + max(55, 25*numel(editorTypes));
-    sourceY = connectRunnables(harness, ports.Inport, inputs, find(runnable), sourceY);
-    for k = reshape(dataInputs, 1, [])
+    missing = true(size(inputs));
+    if updateInterface
+        for k = 1:numel(inputs), missing(k) = get_param(ports.Inport(k),'Line') == -1; end
+    end
+    if updateInterface
+        for k = reshape(find(runnable & missing(:)),1,[])
+            rate = inputs(k).Rate;
+            for peer = reshape(find(runnable & ~missing(:)),1,[])
+                other = inputs(peer).Rate;
+                if rate(1) ~= other(1) || sum(rate(2:end)) ~= sum(other(2:end)), continue; end
+                line = get_param(ports.Inport(peer),'Line');
+                src = get_param(line,'SrcPortHandle');
+                delete_line(harness,src,ports.Inport(peer));
+                sourceY = splitRunnableCalls(harness,src,ports.Inport([peer k]),k,sourceY);
+                missing(k) = false;
+                break
+            end
+        end
+    end
+    sourceY = connectRunnables(harness, ports.Inport, inputs, find(runnable & missing(:)), sourceY);
+    for k = reshape(dataInputs(missing(dataInputs)), 1, [])
         ground = add_block('simulink/Sources/Ground', sprintf('%s/Ground_%d', harness, k), ...
-            'Position', [175 sourceY 205 sourceY+25]);
+            'MakeNameUnique','on', 'Position', [175 sourceY 205 sourceY+25]);
         groundPorts = get_param(ground, 'PortHandles');
         add_line(harness, groundPorts.Outport, ports.Inport(k), 'autorouting', 'on');
         sourceY = sourceY + 45;
     end
 
-    for k = reshape(find(feedback),1,[])
+    for k = reshape(find(feedback & missing(:)),1,[])
         checkCancel();
         delay = add_block('simulink/Discrete/Unit Delay', ...
             sprintf('%s/FeedbackDelay_%d', harness, k), ...
-            'Orientation', 'left', 'Position', [445 sourceY 495 sourceY+30], ...
+            'MakeNameUnique','on','Orientation', 'left', 'Position', [445 sourceY 495 sourceY+30], ...
             'SampleTime', '-1', 'InitialCondition', '0');
         delayPorts = get_param(delay, 'PortHandles');
         add_line(harness, ports.Outport(feedbackOutputs(k)), delayPorts.Inport, 'autorouting', 'on');
@@ -291,6 +394,22 @@ try
     checkCancel();
     save_system(harness, harnessFile);
 catch failure
+    if updateInterface && exist('editStarted','var')
+        try
+            close_system(harness,0);
+            copyfile(fullfile(backup,[harness harnessExt]),harnessFile,'f');
+            if isfile(fullfile(backup,matName))
+                copyfile(fullfile(backup,matName),matFile,'f');
+            elseif isfile(matFile)
+                delete(matFile);
+            end
+            load_system(harnessFile);
+            rmdir(backup,'s');
+        catch restoreFailure
+            failure = addCause(failure,MException('BusHarness:Restore','Backup in %s. %s',backup,restoreFailure.message));
+        end
+        rethrow(failure);
+    end
     if created
         try
             close_system(harness, 0);
@@ -303,6 +422,7 @@ catch failure
     end
     rethrow(failure);
 end
+if ~isempty(backup), rmdir(backup,'s'); end
 open_system(harness);
 
 if isempty(editorTypes)
@@ -321,6 +441,89 @@ info = struct('ToolVersion', toolVersion, 'Harness', harness, 'HarnessFile', har
         'VariableNames', {'ModelPort','Signal','SampleTime'}), ...
     'BusOutputs', table(find(outputBus), symbols(:), outputTypes(outputBus), ...
         'VariableNames', {'ModelPort','Symbol','DataType'}));
+end
+
+function verifyExistingConnections(before,after)
+% A refresh may add ports, but must preserve every connected endpoint.
+for k = 1:numel(before)
+    old = before(k);
+    if isempty(old.DstBlock) && (isempty(old.SrcBlock) || all(old.SrcBlock == -1)), continue; end
+    candidates = after(strcmp({after.Type},old.Type));
+    matched = false;
+    for n = 1:numel(candidates)
+        new = candidates(n);
+        matched = isequal(old.SrcBlock,new.SrcBlock) && isequal(old.SrcPort,new.SrcPort) && ...
+            isequal(old.DstBlock,new.DstBlock) && isequal(old.DstPort,new.DstPort);
+        if matched, break; end
+    end
+    if ~matched
+        error('BusHarness:ConnectedPort','Model interface refresh would disconnect an existing wire at port %s.',old.Type);
+    end
+end
+end
+
+function keys = editorSignalKeys(dataset)
+keys = reshape(string(getElementNames(dataset)),[],1);
+[comparisons,events] = outputComparisonSignals(dataset);
+for item = [comparisons,events]
+    keys(item.Index) = "#" + string(item.IsEventTime) + "/" + item.Bus + "/" + item.Signal;
+end
+end
+
+function [wires,editorPos,assessmentPos,sources] = inspectHarnessConnections(harness,matFile,outputs)
+wires = struct('Key',{},'Destination',{});
+editorPos = [];
+assessmentPos = [];
+sources = zeros(numel(outputs),1);
+assessment = [harness '/Test Assessment'];
+editor = [harness '/Signal Editor'];
+if getSimulinkBlockHandle(assessment) >= 0
+    assessmentPos = get_param(assessment,'Position');
+    ports = get_param(assessment,'PortHandles');
+    for port = reshape(ports.Outport,1,[])
+        if get_param(port,'Line') ~= -1
+            error('BusHarness:CustomAssessment','Test Assessment has a manually connected output. Disconnect it before updating.');
+        end
+    end
+    % Preserve actual output taps, including intermediate conversion blocks.
+    modelPorts = get_param([harness '/Model Under Test'],'PortHandles');
+    for port = reshape(ports.Inport,1,[])
+        line = get_param(port,'Line');
+        if line == -1, continue; end
+        src = get_param(line,'SrcPortHandle');
+        block = get_param(src,'Parent');
+        if strcmp(block,editor) || strcmp(block,[harness '/Verification Mode']), continue; end
+        actual = src;
+        if strcmp(get_param(block,'BlockType'),'SignalConversion')
+            conversion = get_param(block,'PortHandles');
+            upstream = get_param(conversion.Inport,'Line');
+            if upstream ~= -1, actual = get_param(upstream,'SrcPortHandle'); end
+        end
+        index = find(modelPorts.Outport == actual);
+        if numel(index) ~= 1 || ~startsWith(outputs(index).Type,"Bus:") || sources(index) ~= 0
+            error('BusHarness:CustomAssessment','Cannot safely remap the Test Assessment input fed by "%s".',block);
+        end
+        sources(index) = src;
+    end
+end
+if getSimulinkBlockHandle(editor) < 0, return; end
+editorPos = get_param(editor,'Position');
+name = get_param(editor,'ActiveScenario');
+stored = load(matFile,name);
+keys = editorSignalKeys(stored.(name));
+ports = get_param(editor,'PortHandles');
+if numel(keys) ~= numel(ports.Outport)
+    error('BusHarness:EditorMapping','Existing Signal Editor ports do not match its MAT file.');
+end
+for k = 1:numel(keys)
+    line = get_param(ports.Outport(k),'Line');
+    if line == -1, continue; end
+    for dest = reshape(get_param(line,'DstPortHandle'),1,[])
+        if dest > 0 && ~strcmp(get_param(dest,'Parent'),assessment)
+            wires(end+1) = struct('Key',keys(k),'Destination',dest); %#ok<AGROW>
+        end
+    end
+end
 end
 
 function removeReloadBackup(file)
@@ -1292,7 +1495,7 @@ for group = 1:size(schedules, 1)
     members = runnablePorts(all(rates == schedules(group, :), 2));
     generator = add_block('simulink/Ports & Subsystems/Function-Call Generator', ...
         sprintf('%s/Call_Rate_%d', harness, group), ...
-        'Position', [65 sourceY 220 sourceY+30]);
+        'MakeNameUnique','on','Position', [65 sourceY 220 sourceY+30]);
     parameters = fieldnames(get_param(generator, 'DialogParameters'));
     rateParameter = parameters(strcmpi(parameters, 'sample_time') | ...
         strcmpi(parameters, 'sampleTime'));
@@ -1314,7 +1517,7 @@ for branch = 1:numel(destinations)-1
     y = sourceY + 42*(branch-1);
     split = add_block('simulink/Ports & Subsystems/Function-Call Split', ...
         sprintf('%s/Split_Rate_%d_%d', harness, group, branch), ...
-        'Position', [275 y 305 y+30]);
+        'MakeNameUnique','on','Position', [275 y 305 y+30]);
     splitPorts = get_param(split, 'PortHandles');
     add_line(harness, source, splitPorts.Inport(1), 'autorouting', 'on');
     add_line(harness, splitPorts.Outport(1), destinations(branch), 'autorouting', 'on');

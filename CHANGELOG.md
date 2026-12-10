@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.14.0] - 2026-12-10
+
+### Added
+- Update testcase interfaces in the existing harness while preserving custom blocks and connected signals.
+
 ## [1.13.3] - 2026-12-10
 
 ### Fixed
