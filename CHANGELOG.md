@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.14.4] - 2026-12-10
+
+### Fixed
+- Read cursor values from the plotted staircase samples at output transitions.
+
 ## [1.14.3] - 2026-12-10
 
 ### Fixed

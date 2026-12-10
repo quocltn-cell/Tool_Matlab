@@ -687,6 +687,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 dataY = zeros(0,1);
                 if mode == 1
                     [x,y] = scalarWaveform(s.Time,s.Data);
+                    s.Time = x; s.Data = y;
                     trace = stairs(ax,x,y,'Color',[0.1 0.37 0.9],'LineWidth',1.5);
                     trace.ButtonDownFcn = @(~,~) clickAxis(mode,[],ax);
                     dataY = [dataY; double(y(:))];
@@ -695,6 +696,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                     hasModel = false; hasExpect = false;
                     if ~isempty(s.ModelTime) && ~isempty(s.ModelData)
                         [x,y] = scalarWaveform(s.ModelTime,s.ModelData);
+                        s.ModelTime = x; s.ModelData = y;
                         trace = stairs(ax,x,y,'Color',[0.88 0.18 0.17],'LineWidth',1.5);
                         trace.ButtonDownFcn = @(~,~) clickAxis(mode,[],ax);
                         dataY = [dataY; double(y(:))];
@@ -703,6 +705,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                     end
                     if ~isempty(s.ExpectTime) && ~isempty(s.ExpectData)
                         [x,y] = scalarWaveform(s.ExpectTime,s.ExpectData);
+                        s.ExpectTime = x; s.ExpectData = y;
                         trace = stairs(ax,x,y,'Color',[0.57 0.25 0.75],'LineWidth',1.5);
                         trace.ButtonDownFcn = @(~,~) clickAxis(mode,[],ax);
                         dataY = [dataY; double(y(:))];
@@ -1231,7 +1234,7 @@ x = x(valid); y = y(valid);
 if isempty(x)
     error('SimulinkTesting:EmptyWaveform','No finite time/value samples are available.');
 end
-[x,idx] = sort(x,'ascend'); y=y(idx);
+[x,idx] = unique(x,'last'); y=y(idx);
 end
 
 function moveValueTag(tag,t,value,formatStr)
@@ -1493,7 +1496,7 @@ if isempty(time) || isempty(data), return; end
 finiteIndices = find(isfinite(time(:)));
 [edges,indices] = unique(double(time(finiteIndices)), 'last');
 if isempty(edges), return; end
-positions = discretize(query + 1e-10,[edges(:); Inf]);
+positions = discretize(query + 4*eps(abs(query)),[edges(:); Inf]);
 valid = ~isnan(positions);
 source = finiteIndices(indices(positions(valid)));
 valid(valid) = source <= numel(data);
@@ -1503,8 +1506,19 @@ end
 function v = sampleAt(t,y,at)
 v = NaN;
 if isempty(t) || isempty(y), return; end
-idx = find(double(t)<=at+1e-10,1,'last');
-if ~isempty(idx) && idx<=numel(y), v = double(y(idx)); end
+% CurrentSignals contains the same sorted samples passed to stairs.
+limit = at + 4*eps(abs(at));
+lo = 1;
+hi = numel(t);
+while lo <= hi
+    mid = floor((lo+hi)/2);
+    if t(mid) <= limit
+        lo = mid+1;
+    else
+        hi = mid-1;
+    end
+end
+if hi > 0, v = y(hi); end
 end
 
 function yes = signalMatches(datasetName,excelName)
