@@ -84,7 +84,11 @@ elseif isstruct(value)
         end
     end
 elseif istimetable(value)
-    t=seconds(value.Properties.RowTimes-value.Properties.RowTimes(1));
+    times=value.Properties.RowTimes;
+    if ~isduration(times)
+        error('BusHarness:OutputTimeOrigin','Datetime output has no simulation-time origin.');
+    end
+    t=seconds(times);
     vars=value.Properties.VariableNames;
     for j=1:numel(vars)
         d=value.(vars{j});

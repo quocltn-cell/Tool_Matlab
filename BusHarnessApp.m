@@ -3074,7 +3074,7 @@ for k=1:numel(results)
             end
             for r=1:numel(runs)
                 try
-                    [captured,runDiagnostic,runErrors] = collectSdiModelSignals(runs(r));
+                    [captured,runDiagnostic,runErrors] = collectSdiModelSignals(runs(r), [char(harness) '/Model Under Test']);
                     if ~isempty(runErrors)
                         captureErrors = [captureErrors; "SDI [" + string(item.Name) + ...
                             "], run " + string(r); runErrors]; %#ok<AGROW>

@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.14.5] - 2026-12-10
+
+### Fixed
+- Scope recorded waveforms to the Model Under Test block, match qualified bus paths, and preserve timetable simulation timestamps.
+
 ## [1.14.4] - 2026-12-10
 
 ### Fixed

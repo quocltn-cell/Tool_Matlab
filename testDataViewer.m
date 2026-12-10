@@ -1326,14 +1326,6 @@ for i=1:numel(expected)
         % Only match a full suffix path and only if it is unambiguous.
         matches = find(endsWith(actualNames,"."+target,'IgnoreCase',true));
     end
-    if isempty(matches)
-        % A leaf-only fallback is safe only if ONE actual signal has the leaf.
-        tokens = regexp(char(target),'\.','split');
-        leaf = string(tokens{end});
-        candidates = find(strcmpi(actualNames,leaf) | ...
-            endsWith(actualNames,"."+leaf,'IgnoreCase',true));
-        if numel(candidates)==1, matches = candidates; end
-    end
     if numel(matches)~=1
         t=[]; d=[]; % No unambiguous model output: show Expect only.
     else
