@@ -11,7 +11,7 @@ try
         selected = strcmpi(string({rows.Type}),"O");
         sigs = strings(0,1);
         for r = find(selected)
-            sigs(end+1,1) = string(rows(r).Bus)+"."+string(rows(r).Signal); %#ok<AGROW>
+            sigs(end+1,1) = qualifiedOutputName(rows(r).Bus,rows(r).Signal); %#ok<AGROW>
         end
         catalog(end+1) = struct('Name',string(cases(k).Name), ...
             'Signals',unique(sigs,'stable')); %#ok<AGROW>
@@ -47,7 +47,7 @@ for file = reshape(string(files),1,[])
         bus=textCell(cells{r,ix(4)});
         signal=textCell(cells{r,ix(5)});
         if strcmpi(direction,'O') && bus~="" && signal~=""
-            catalog(active).Signals(end+1,1)=bus+"."+signal;
+            catalog(active).Signals(end+1,1)=qualifiedOutputName(bus,signal);
         end
     end
     end % sheet
@@ -63,5 +63,13 @@ try
     s=strtrim(string(v));
     if ismissing(s), s=""; end
 catch
+end
+end
+
+function name = qualifiedOutputName(bus,signal)
+name = strtrim(string(signal));
+prefix = strtrim(string(bus)) + ".";
+if ~startsWith(name,prefix,'IgnoreCase',true)
+    name = prefix + name;
 end
 end

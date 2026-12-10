@@ -60,7 +60,8 @@ for mode = 1:2
             'VariableNames',{'Selected','Signal'}), ...
             'ColumnName',{'Plot','Output Signals (Excel)'}, ...
             'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
-            'RowName',{},'CellEditCallback',@(~,evt) runDataAction("Select output signal",@() chooseOutputSignal(evt)));
+            'RowName',{},'CellEditCallback',@(~,evt) runDataAction("Select output signal",@() chooseOutputSignal(evt)), ...
+            'CellSelectionCallback',@(~,evt) runDataAction("Show output signal",@() showOutputByName(evt)));
     end
     position = uigridlayout(rightGrid,[1 3], ...
         'ColumnWidth',{120,'1x',95},'Padding',[0 0 0 0], ...
@@ -414,6 +415,12 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             end
             names = unique(names,'stable');
         end
+        if isempty(names) && ~isempty(state.Results)
+            idx = find(strcmp({state.Results.Name},state.SelectedOutputCase),1);
+            if ~isempty(idx)
+                names = unique(reshape(string({state.Results(idx).Signals.Name}),[],1),'stable');
+            end
+        end
         state.OutputChoices = intersect(state.OutputChoices,names,'stable');
         v.SignalList.Data = table(ismember(names,state.OutputChoices),names, ...
             'VariableNames',{'Selected','Signal'});
@@ -467,9 +474,22 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
     end
 
     function chooseOutputSignal(evt)
-        if evt.Indices(2) ~= 1, return; end
-        t = views{2}.SignalList.Data;
-        state.OutputChoices = string(t.Signal(logical(t.Selected)));
+        if isempty(evt.Indices) || evt.Indices(2) ~= 1 || isempty(evt.NewData), return; end
+        setOutputSelection(evt.Indices(1),logical(evt.NewData));
+    end
+
+    function showOutputByName(evt)
+        if size(evt.Indices,1) ~= 1 || evt.Indices(2) ~= 2, return; end
+        setOutputSelection(evt.Indices(1),true);
+    end
+
+    function setOutputSelection(row,checked)
+        list = views{2}.SignalList;
+        rows = list.Data;
+        if row < 1 || row > height(rows), return; end
+        rows.Selected(row) = checked;
+        if ~isequal(list.Data.Selected,rows.Selected), list.Data = rows; end
+        state.OutputChoices = reshape(string(rows.Signal(logical(rows.Selected))),[],1);
         render(2);
     end
 
@@ -1165,7 +1185,7 @@ end
 end
 
 function name = removeExpectedSuffix(raw)
-name = regexprep(char(string(raw)),'_Exp(?=\.|$)','');
+name = regexprep(char(string(raw)),'_Exp(?:_\d+)?(?=\.|$)','');
 name = string(name);
 name = replace(name,'.Exp.','.');
 end
