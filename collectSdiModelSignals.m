@@ -22,9 +22,35 @@ catch err
     end
 end
 seen = containers.Map('KeyType','double','ValueType','logical');
-for k=1:numel(entries)
+rootNames = strings(0,1);
+drivers = strings(0,1);
+driverPorts = [];
+ref = get_param(modelBlock,'ModelName');
+load_system(ref);
+outports = find_system(ref,'SearchDepth',1,'BlockType','Outport');
+for k = 1:numel(outports)
+    rootNames(end+1,1) = string(outports{k}); %#ok<AGROW>
+    ports = get_param(outports{k},'PortHandles');
+    line = get_param(ports.Inport(1),'Line');
+    if line <= 0, continue; end
+    src = get_param(line,'SrcPortHandle');
+    if src <= 0, continue; end
+    drivers(end+1,1) = string(get_param(src,'Parent')); %#ok<AGROW>
+    driverPorts(end+1,1) = str2double(string(get_param(src,'PortNumber'))); %#ok<AGROW>
+end
+% Visit composite signals before their leaves so bus-qualified names survive.
+composite = arrayfun(@(sig) ~isempty(sig.Children),entries);
+order = [find(composite(:));find(~composite(:))];
+for k=reshape(order,1,[])
     try
-        if ~strcmp(entries(k).BlockPath, modelBlock), continue; end
+        path = string(entries(k).BlockPath);
+        hierarchy = string(entries(k).FullBlockPath);
+        if ~isscalar(path), continue; end
+        referenced = any(hierarchy(:) == string(modelBlock));
+        atOutput = any(rootNames == path);
+        port = str2double(string(entries(k).PortIndex));
+        atDriver = isscalar(port) && any(drivers == path & driverPorts == port);
+        if path ~= string(modelBlock) && ~(referenced && (atOutput || atDriver)), continue; end
         pieces = flattenSdiSignal(entries(k),"",0,seen);
         signals = [signals;pieces]; %#ok<AGROW>
     catch err
@@ -34,7 +60,7 @@ for k=1:numel(entries)
     end
 end
 if isempty(signals)
-    messages(end+1,1) = "No recorded output signal identified at " + string(modelBlock) + "";
+    messages(end+1,1) = "No recorded output signal identified at " + string(modelBlock);
 end
 diagnostic = char(strjoin(messages,' | '));
 end

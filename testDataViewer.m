@@ -1317,6 +1317,10 @@ actualNames = strings(numel(actual),1);
 for j=1:numel(actual)
     actualNames(j) = normalizeOutputPath(actual(j).Name);
 end
+% Some SDI releases name the bus by its Model block port rather than its bus type.
+% A leaf fallback requires a unique leaf on both sides of the pairing.
+expectedLeaves = regexprep(string({expected.Name}), '^.*[./]', '');
+actualLeaves = regexprep(actualNames, '^.*[.]', '');
 for i=1:numel(expected)
     displayName = removeExpectedSuffix(expected(i).Name);
     target = normalizeOutputPath(displayName);
@@ -1325,6 +1329,9 @@ for i=1:numel(expected)
         % SDI frequently prepends the logged bus, Model, or Outport names.
         % Only match a full suffix path and only if it is unambiguous.
         matches = find(endsWith(actualNames,"."+target,'IgnoreCase',true));
+    end
+    if isempty(matches) && nnz(strcmpi(expectedLeaves,expectedLeaves(i))) == 1
+        matches = find(strcmpi(actualLeaves,expectedLeaves(i)));
     end
     if numel(matches)~=1
         t=[]; d=[]; % No unambiguous model output: show Expect only.

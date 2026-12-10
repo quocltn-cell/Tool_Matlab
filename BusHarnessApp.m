@@ -3138,7 +3138,7 @@ set_param(name,'SignalLogging','on');
 for k=1:numel(ports.Outport)
     lineHandle = get_param(ports.Outport(k),'Line');
     if lineHandle > 0
-        set_param(lineHandle,'DataLogging','on');
+        set_param(ports.Outport(k),'DataLogging','on');
     end
 end
 save_system(name);

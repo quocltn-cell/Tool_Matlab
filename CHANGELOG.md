@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.14.6] - 2026-12-10
+
+### Fixed
+- Capture model output ports directly and resolve referenced output sources and uniquely paired bus leaves.
+
 ## [1.14.5] - 2026-12-10
 
 ### Fixed
