@@ -16,7 +16,10 @@ assert 'disableDefaultInteractivity(ax);' in s
 assert 'drawMatching(ax,s,@(~,~) clickAxis(mode,[],ax))' in s
 overlay=s.split('function drawMatching(ax,s,onClick)',1)[1].split('function v = sampleAt(',1)[0]
 assert overlay.count('line(ax,') == 1
-assert 'samplesAt(s.ModelTime,s.ModelData,starts)' in overlay
+assert 'samplesAt(s.ModelTime,s.ModelData,t)' in overlay
+assert 'numel(t)>100000' not in overlay
+assert 'jump(~matched(right)) = NaN' in overlay
+assert 'trace.MarkerIndices = numel(x)' in overlay
 assert 'scenarioCache = scenarioCache([]);' in s
 assert "'PickableParts','visible','ButtonDownFcn',onClick" in overlay
 assert 'function startZoomDrag(mode,ax)' in s

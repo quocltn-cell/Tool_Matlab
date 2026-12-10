@@ -1429,22 +1429,37 @@ if s.Integration && ~isempty(s.Window)
     windowTimes = s.Window.Time(:);
 end
 t = unique([s.ModelTime(:);s.ExpectTime(:);s.CompareTime(:);windowTimes]);
-if s.Integration
-    t = t(t >= min(s.ModelTime) & t <= max(s.ModelTime));
-end
-if numel(t)>100000, return; end
-starts = t(1:end-1);
-ends = t(2:end);
-a = samplesAt(s.ModelTime,s.ModelData,starts);
-b = samplesAt(s.ExpectTime,s.ExpectData,starts);
-matched = isfinite(a) & isfinite(b) & matchesExpected(a,b,comparisonModeAt(s,starts));
+t = t(isfinite(t) & t >= min(s.ModelTime) & t <= max(s.ModelTime));
+if isempty(t), return; end
+a = samplesAt(s.ModelTime,s.ModelData,t);
+b = samplesAt(s.ExpectTime,s.ExpectData,t);
+matched = isfinite(a) & isfinite(b) & matchesExpected(a,b,comparisonModeAt(s,t));
 if ~any(matched), return; end
-% NaNs split the intervals without creating a graphics object per sample.
-x = [starts(matched).'; ends(matched).'; NaN(1,nnz(matched))];
-y = [a(matched).'; a(matched).'; NaN(1,nnz(matched))];
-line(ax,x(:),y(:),'Color',[0.12 0.66 0.30], ...
+
+% Collapse constant runs before constructing the staircase. Each interval
+% holds the left sample; join the jump only when both samples pass.
+keep = [true; diff(matched) ~= 0 | (matched(2:end) & diff(a) ~= 0)];
+keep(end) = true;
+t = t(keep); a = a(keep); matched = matched(keep);
+left = reshape(find(matched(1:end-1)),[],1);
+right = left + 1;
+jump = a(right);
+jump(~matched(right)) = NaN;
+x = [t(left).'; t(right).'; t(right).'];
+y = [a(left).'; a(left).'; jump.'];
+% Break the line after every inactive interval.
+x = reshape(x,[],1); y = reshape(y,[],1);
+if matched(end)
+    x(end+1,1) = t(end);
+    y(end+1,1) = a(end);
+end
+trace = line(ax,x,y,'Color',[0.12 0.66 0.30], ...
     'LineWidth',2.4,'HitTest','on', ...
     'PickableParts','visible','ButtonDownFcn',onClick);
+if matched(end)
+    trace.Marker = '.';
+    trace.MarkerIndices = numel(x);
+end
 end
 
 function mode = comparisonModeAt(pair,time)
