@@ -252,10 +252,17 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 names = reshape(string({state.Results.Name}),[],1);
                 outcomes = reshape(string({state.Results.Status}),[],1);
             end
+            runOutcomes = outcomes;
+            if state.Integration && ~isempty(state.Results)
+                outcomes = reshape(string({state.Results.OutputStatus}),[],1);
+            end
             pass = sum(strcmpi(outcomes,'Passed'));
             fail = sum(strcmpi(outcomes,'Failed'));
             v.Info.Text = sprintf('Total: %d | Pass: %d | Fail: %d',numel(names),pass,fail);
             labels = names + " [" + outcomes + "]";
+            if state.Integration
+                labels = names + " [Output: " + outcomes + " | Run: " + runOutcomes + "]";
+            end
         end
         searchText = strtrim(string(v.Search.Value));
         if ismissing(searchText) || strlength(searchText)==0

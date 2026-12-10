@@ -1724,7 +1724,7 @@ renderRunLog();
             updateReportButton();
             % Populate the Data inspector from actual iteration results.
             try
-                [recorded, captureErrors] = collectDataResults(result, selected);
+                [recorded, captureErrors] = collectDataResults(result, selected, integration, harness);
                 if ~isempty(captureErrors), appendTestLog(captureErrors); end
                 scenarioPath = fullfile(projectRoot,project.ScenarioFile);
                 % Prefer the MAT actually attached to the Signal Editor.
@@ -1740,7 +1740,7 @@ renderRunLog();
                 for selectedName = reshape(string(selected),1,[])
                     if ~any(existing == selectedName)
                         recorded(end+1,1) = struct('Name',char(selectedName), ...
-                            'Status','Unknown', ...
+                            'Status','Unknown','OutputStatus','Unknown', ...
                             'Signals',struct('Name',{},'Time',{},'Data',{}), ...
                             'Diagnostic','No Test Manager iteration result for this testcase.'); %#ok<AGROW>
                     end
@@ -3050,11 +3050,11 @@ catch
 end
 end
 
-function [records, captureErrors] = collectDataResults(results, selected)
+function [records, captureErrors] = collectDataResults(results, selected, integration, harness)
 captureErrors = strings(0,1);
 % Keep explicit per-iteration logging diagnostics. Never silently turn a
 % missing Model signal into a valid zero-valued waveform.
-records = struct('Name',{},'Status',{},'Signals',{},'Diagnostic',{});
+records = struct('Name',{},'Status',{},'OutputStatus',{},'Signals',{},'Diagnostic',{});
 for k=1:numel(results)
     iterations = getIterationResults(results(k));
     for j=1:numel(iterations)
@@ -3097,8 +3097,17 @@ for k=1:numel(results)
             captured = reshape(string({signals.Name}),1,[]);
             diagnostics(end+1) = "Logged Model signals: " + strjoin(captured,', ');
         end
+        outputStatus = "Unknown";
+        if integration
+            try
+                outputStatus = integrationOutputStatus(item, [char(harness) '/Test Assessment']);
+            catch issue
+                captureErrors = [captureErrors; string(buildFailureLines(issue, ...
+                    "Output verification [" + string(item.Name) + "]"))]; %#ok<AGROW>
+            end
+        end
         records(end+1,1) = struct('Name',char(string(item.Name)), ...
-            'Status',char(iterationStatusForData(item.Outcome)), ...
+            'Status',char(iterationStatusForData(item.Outcome)), 'OutputStatus',char(outputStatus), ...
             'Signals',signals, ...
             'Diagnostic',char(strjoin(diagnostics,' | '))); %#ok<AGROW>
     end
