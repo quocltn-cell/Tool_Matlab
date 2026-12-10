@@ -1423,7 +1423,7 @@ end
 
 function drawMatching(ax,s,onClick)
 if isempty(s.ModelTime) || isempty(s.ExpectTime), return; end
-% Highlight recorded samples that satisfy the active comparison.
+% Outside a verification window the overlay shows waveform equality.
 windowTimes = [];
 if s.Integration && ~isempty(s.Window)
     windowTimes = s.Window.Time(:);
@@ -1433,7 +1433,9 @@ t = t(isfinite(t) & t >= min(s.ModelTime) & t <= max(s.ModelTime));
 if isempty(t), return; end
 a = samplesAt(s.ModelTime,s.ModelData,t);
 b = samplesAt(s.ExpectTime,s.ExpectData,t);
-matched = isfinite(a) & isfinite(b) & matchesExpected(a,b,comparisonModeAt(s,t));
+mode = comparisonModeAt(s,t);
+mode(mode == 0) = 1;
+matched = isfinite(a) & isfinite(b) & matchesExpected(a,b,mode);
 if ~any(matched), return; end
 
 % Collapse constant runs before constructing the staircase. Each interval

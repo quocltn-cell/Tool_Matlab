@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.14.3] - 2026-12-10
+
+### Fixed
+- Keep equal output waveforms green after the verification window closes.
+
 ## [1.14.2] - 2026-12-10
 
 ### Fixed

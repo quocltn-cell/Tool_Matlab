@@ -18,6 +18,8 @@ overlay=s.split('function drawMatching(ax,s,onClick)',1)[1].split('function v = 
 assert overlay.count('line(ax,') == 1
 assert 'samplesAt(s.ModelTime,s.ModelData,t)' in overlay
 assert 'numel(t)>100000' not in overlay
+assert 'mode(mode == 0) = 1;' in overlay.split('function mode = comparisonModeAt',1)[0]
+assert 'mode(mode == 0) = 1;' not in s.split('function drawMatching',1)[0]
 assert 'jump(~matched(right)) = NaN' in overlay
 assert 'trace.MarkerIndices = numel(x)' in overlay
 assert 'scenarioCache = scenarioCache([]);' in s
