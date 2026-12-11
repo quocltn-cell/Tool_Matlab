@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.15.0] - 2026-12-11
+
+### Added
+- Set absolute tolerance for floating-point output equality in Run Test settings and Test Assessment.
+
 ## [1.14.6] - 2026-12-10
 
 ### Fixed

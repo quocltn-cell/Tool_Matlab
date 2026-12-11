@@ -334,9 +334,26 @@ try
         checkModePorts = get_param(checkMode,'PortHandles');
         checkModeSymbol = connectAssessmentInputs(harness, assessment, checkModePorts.Outport, ...
             "double", true, false, "IntegrationMode");
+        tolerancePath = [harness '/Absolute Tolerance'];
+        toleranceBlock = getSimulinkBlockHandle(tolerancePath);
+        if toleranceBlock < 0
+            toleranceBlock = add_block('simulink/Sources/Constant',tolerancePath, ...
+                'Position',[660 12 705 40],'Value','0','Tag','BusHarnessAbsTolerance');
+        elseif ~strcmp(get_param(toleranceBlock,'Tag'),'BusHarnessAbsTolerance')
+            error('BusHarness:ToleranceBlock','The block "%s" already exists. Rename it before updating.',tolerancePath);
+        end
+        floatingPaths = strings(0,1);
+        for rule = verifyRules([verifyRules.Floating])
+            bus = expectedNames(expectedModelPorts == rule.Port);
+            floatingPaths(end+1,1) = bus + "." + rule.Signal; %#ok<AGROW>
+        end
+        set_param(toleranceBlock,'UserData',floatingPaths,'UserDataPersistent','on');
+        tolerancePorts = get_param(toleranceBlock,'PortHandles');
+        toleranceSymbol = connectAssessmentInputs(harness,assessment,tolerancePorts.Outport, ...
+            "double",true,false,"AbsoluteTolerance");
         configureOutputVerifies(assessment, verifyRules, find(outputBus), symbols, ...
             expectedModelPorts, expectedSymbols, comparisonSymbols, eventSymbols, ...
-            checkModeSymbol, period);
+            checkModeSymbol, toleranceSymbol, period);
         verifyCount = numel(verifyRules);
     end
 
@@ -492,7 +509,8 @@ if getSimulinkBlockHandle(assessment) >= 0
         if line == -1, continue; end
         src = get_param(line,'SrcPortHandle');
         block = get_param(src,'Parent');
-        if strcmp(block,editor) || strcmp(block,[harness '/Verification Mode']), continue; end
+        if strcmp(block,editor) || strcmp(block,[harness '/Verification Mode']) || ...
+                strcmp(get_param(block,'Tag'),'BusHarnessAbsTolerance'), continue; end
         actual = src;
         if strcmp(get_param(block,'BlockType'),'SignalConversion')
             conversion = get_param(block,'PortHandles');
@@ -1032,7 +1050,7 @@ for k = 1:numel(allPorts)
     [buses{k}, ground{k}] = busGround(allPorts(k), dictionary, designData);
 end
 % Resolve output paths once before constructing the common verify list.
-rules = struct('Port', {}, 'Signal', {}, 'Scalar', {}, 'Ordered', {});
+rules = struct('Port', {}, 'Signal', {}, 'Scalar', {}, 'Ordered', {}, 'Floating', {});
 ruleKeys = strings(0,1);
 for c = 1:numel(cases)
     checkCancel();
@@ -1045,7 +1063,7 @@ for c = 1:numel(cases)
             ruleKeys(end+1,1) = key; %#ok<AGROW>
             rules(end+1) = struct('Port', rows(k).Index, ...
                 'Signal', rows(k).Signal, 'Scalar', isscalar(sample), ...
-                'Ordered', supportsOrdering(sample)); %#ok<AGROW>
+                'Ordered', supportsOrdering(sample), 'Floating', isfloat(sample) || isa(sample,'half')); %#ok<AGROW>
         end
     end
     cases(c).Rows = rows;
@@ -1114,7 +1132,7 @@ end
 end
 
 function configureOutputVerifies(assessment, ...
-        rules, actualPorts, actualSymbols, expectedPorts, expectedSymbols, comparisonSymbols, eventSymbols, integrationMode, period)
+        rules, actualPorts, actualSymbols, expectedPorts, expectedSymbols, comparisonSymbols, eventSymbols, integrationMode, toleranceSymbol, period)
 lines = strings(0,1);
 for k = 1:numel(rules)
     rule = rules(k);
@@ -1129,7 +1147,7 @@ for k = 1:numel(rules)
         keyword = "elseif";
         if code == 1, keyword = "if"; end
         lines(end+1,1) = keyword + " " + mode + " == " + string(code) + " && (" + gate + ")"; %#ok<AGROW>
-        lines(end+1,1) = "    " + verifyComparison(actual, operators(code), expected, rule.Scalar); %#ok<AGROW>
+        lines(end+1,1) = "    " + verifyComparison(actual, operators(code), expected, rule.Scalar, rule.Floating, toleranceSymbol); %#ok<AGROW>
     end
     lines(end+1,1) = "end"; %#ok<AGROW>
 end
@@ -1153,8 +1171,14 @@ sltest.testsequence.setProperty(assessment, 'UpdateMethod', 'Discrete', ...
     'SampleTime', num2str(period, 17));
 end
 
-function line = verifyComparison(actual, operator, expected, scalar)
+function line = verifyComparison(actual, operator, expected, scalar, floating, tolerance)
 comparison = actual + " " + operator + " " + expected;
+if floating && (operator == "==" || operator == "~=")
+    within = "((" + actual + " == " + expected + ") | (abs(double(" + actual + ...
+        ") - double(" + expected + ")) <= " + tolerance + "))";
+    comparison = within;
+    if operator == "~=", comparison = "~" + within; end
+end
 if ~scalar
     reduction = "all";
     if operator == "~=", reduction = "any"; end

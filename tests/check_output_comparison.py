@@ -19,5 +19,9 @@ assert 'scenario = addElement(scenario, track,' in harness
 assert 'value = excelValue(operand, sample)' in harness
 assert 'BusHarness:OutputComparisonRebuild' in harness
 assert 'active = mode ~= 0;' in viewer
-assert '(mode == 4 & actual ~= expected)' in viewer
+assert '(mode == 4 & ~equal)' in viewer
 print('PASS: output operators are held per signal and scenario in build, reload and viewer')
+
+assert 'if floating && (operator == "==" || operator == "~=")' in harness
+assert 'rule.Floating, toleranceSymbol' in harness
+assert 'if any(floatingPaths == path), signalTolerance = tolerance; end' in viewer

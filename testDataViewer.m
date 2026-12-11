@@ -11,7 +11,7 @@ inTab = uitab(tabs,'Title','Input');
 outTab = uitab(tabs,'Title','Output');
 state = struct('Names',strings(0,1),'Selected',1,'ScenarioFile','', ...
     'Results',struct('Name',{},'Status',{},'Signals',{}),'SampleTime',NaN, ...
-    'InputError','', 'Integration',false, 'ExcelInputs',struct('Name',{},'Signals',{}), ...
+    'InputError','', 'Integration',false,'Tolerance',0,'FloatingPaths',strings(0,1), 'ExcelInputs',struct('Name',{},'Signals',{}), ...
     'InputChoices',strings(0,1),'CheckedSignals',strings(0,1), ...
     'ExcelOutputs',struct('Name',{},'Signals',{}), ...
     'OutputChoices',strings(0,1),'SelectedOutputCase','');
@@ -177,7 +177,13 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         safelyRebuildCases(1); safelyRebuildCases(2);
     end
 
-    function setResults(testResults, scenarioFile, sampleTime, integration)
+    function setResults(testResults, scenarioFile, sampleTime, integration, tolerance, floatingPaths)
+        state.Tolerance = 0;
+        state.FloatingPaths = strings(0,1);
+        if nargin >= 6
+            state.Tolerance = tolerance;
+            state.FloatingPaths = floatingPaths;
+        end
         state.Integration = nargin >= 4 && integration;
         % A result is Name, Status, Signals with individual Name, Time, Data.
         state.Results = testResults;
@@ -441,7 +447,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             [expected,~,comparisons] = cachedScenario(caseName);
             if isempty(expected), return; end
             expected = expected(contains(lower(string({expected.Name})),"_exp"));
-            paired = pairOutputs(state.Results(resultIndex).Signals,expected,comparisons,state.Integration);
+            paired = pairOutputs(state.Results(resultIndex).Signals,expected,comparisons,state.Integration,state.Tolerance,state.FloatingPaths);
             if isempty(paired), return; end
             [tStart,tEnd,hasTimeline] = scenarioInputTimeline(cachedScenario(caseName));
             redRows = [];
@@ -578,7 +584,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             if ~isempty(expected)
                 expected = expected(contains(lower(string({expected.Name})),"_exp"));
             end
-            signals = pairOutputs(state.Results(idx).Signals,expected,comparisons,state.Integration);
+            signals = pairOutputs(state.Results(idx).Signals,expected,comparisons,state.Integration,state.Tolerance,state.FloatingPaths);
             % Explain missing real Model output instead of presenting Expect
             % alone without stating that no comparison was possible.
             actualSignalNames = strings(0,1);
@@ -609,7 +615,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                     signals(end+1,1) = struct('Name',string(actual(m).Name), ...
                         'ModelTime',actual(m).Time,'ModelData',actual(m).Data, ...
                         'ExpectTime',[],'ExpectData',[], 'CompareTime',[], 'CompareData',[], ...
-                        'Integration',state.Integration,'Window',[]); %#ok<AGROW>
+                        'Integration',state.Integration,'Window',[],'Tolerance',0); %#ok<AGROW>
                 end
             end
             if strlength(string(diagnostic))>0
@@ -1306,12 +1312,12 @@ catch failure
 end
 end
 
-function paired = pairOutputs(actual,expected,comparisons,integration)
+function paired = pairOutputs(actual,expected,comparisons,integration,tolerance,floatingPaths)
 %PAIROUTPUTS Pair verified Signal Editor *_Exp signals with logged outputs.
 % Use normalized char paths; never use string == '.' as a character-index
 % operation (that triggered the previous extractAfter/graphics-like error).
 paired = struct('Name',{},'ModelTime',{},'ModelData',{},'ExpectTime',{},'ExpectData',{},'CompareTime',{},'CompareData',{}, ...
-    'Integration',{},'Window',{});
+    'Integration',{},'Window',{},'Tolerance',{});
 if isempty(expected), return; end
 actualNames = strings(numel(actual),1);
 for j=1:numel(actual)
@@ -1342,12 +1348,14 @@ for i=1:numel(expected)
     compareData = [];
     window = [];
     name = regexprep(string(expected(i).Name), '\(\d+\)$', '');
+    signalTolerance = 0;
     for j = 1:numel(comparisons)
         path = comparisons(j).Bus + "." + comparisons(j).Signal;
         if name == path || endsWith(name, "." + path)
             compareTime = comparisons(j).Track.Time;
             compareData = comparisons(j).Track.Data;
             window = comparisons(j).Window;
+            if any(floatingPaths == path), signalTolerance = tolerance; end
             break
         end
     end
@@ -1355,7 +1363,7 @@ for i=1:numel(expected)
         'ModelTime',t,'ModelData',d, ...
         'ExpectTime',expected(i).Time, 'ExpectData',expected(i).Data, ...
         'CompareTime',compareTime, 'CompareData',compareData, ...
-        'Integration',integration,'Window',window); %#ok<AGROW>
+        'Integration',integration,'Window',window,'Tolerance',signalTolerance); %#ok<AGROW>
 end
 end
 
@@ -1406,7 +1414,7 @@ finite = isfinite(modelValue) & isfinite(expectValue);
 if pair.Integration
     finite = finite & query <= modelTime(end) + 1e-10;
 end
-matched = matchesExpected(modelValue,expectValue,mode(active));
+matched = matchesExpected(modelValue,expectValue,mode(active),pair.Tolerance);
 firstProblem = find(~finite | ~matched,1);
 if isempty(firstProblem)
     result = "Equal";
@@ -1437,7 +1445,7 @@ a = samplesAt(s.ModelTime,s.ModelData,t);
 b = samplesAt(s.ExpectTime,s.ExpectData,t);
 mode = comparisonModeAt(s,t);
 mode(mode == 0) = 1;
-matched = isfinite(a) & isfinite(b) & matchesExpected(a,b,mode);
+matched = isfinite(a) & isfinite(b) & matchesExpected(a,b,mode,s.Tolerance);
 if ~any(matched), return; end
 
 % Collapse constant runs before constructing the staircase. Each interval
@@ -1481,11 +1489,12 @@ if pair.Integration
 end
 end
 
-function matched = matchesExpected(actual,expected,mode)
-matched = (mode == 1 & actual == expected) | ...
+function matched = matchesExpected(actual,expected,mode,tolerance)
+equal = actual == expected | abs(actual-expected) <= tolerance;
+matched = (mode == 1 & equal) | ...
     (mode == 2 & actual > expected) | ...
     (mode == 3 & actual < expected) | ...
-    (mode == 4 & actual ~= expected);
+    (mode == 4 & ~equal);
 end
 
 function values = samplesAt(time,data,query)

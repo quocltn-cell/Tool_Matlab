@@ -204,7 +204,7 @@ horizontalSplit.Layout.Column = 3;
 runSettings = uipanel(testLayout, 'Title', 'Test Settings', 'FontWeight', 'bold');
 runSettings.Layout.Row = 2;
 runSettings.Layout.Column = 3;
-runOptions = uigridlayout(runSettings, [4 1], 'RowHeight', {22, 26, 22, 0}, ...
+runOptions = uigridlayout(runSettings, [5 1], 'RowHeight', {22, 26, 26, 22, 0}, ...
     'Padding', [8 6 8 6], 'RowSpacing', 4, 'Scrollable', 'on');
 fastRestart = uicheckbox(runOptions, 'Text', 'Fast Restart mode', ...
     'ValueChangedFcn', @onFastRestartChanged);
@@ -214,6 +214,10 @@ uilabel(simulationOptions, 'Text', 'Simulation Mode');
 simulationMode = uidropdown(simulationOptions, 'Items', ...
     {'Normal', 'Accelerator', 'Rapid Accelerator', ...
     'Software-in-the-Loop (SIL)', 'Processor-in-the-Loop (PIL)'}, 'Value', 'Normal');
+toleranceOptions = uigridlayout(runOptions,[1 2],'ColumnWidth',{112,'1x'},'Padding',[0 0 0 0]);
+uilabel(toleranceOptions,'Text','Absolute tolerance');
+toleranceField = uieditfield(toleranceOptions,'numeric','Limits',[0 Inf],'UpperLimitInclusive','off', ...
+    'Value',0,'Tooltip','Floating-point equality tolerance, e.g. 0.001 or 0.01');
 coverageEnabled = uicheckbox(runOptions, 'Text', 'Enable Coverage', ...
     'ValueChangedFcn', @(~, ~) updateCoverageVisibility());
 metricGrid = uigridlayout(runOptions, [5 2], 'RowHeight', {20, 20, 20, 20, 20}, ...
@@ -1567,6 +1571,18 @@ renderRunLog();
             % claim compilation reuse across independent run(tc) calls.
             stepProgress(15,'Checking MAT scenarios and iterations');
             checkCancel();
+            tolerance = toleranceField.Value;
+            floatingPaths = strings(0,1);
+            toleranceBlock = getSimulinkBlockHandle([harness '/Absolute Tolerance']);
+            if toleranceBlock >= 0 && strcmp(get_param(toleranceBlock,'Tag'),'BusHarnessAbsTolerance')
+                floatingPaths = string(get_param(toleranceBlock,'UserData'));
+                if str2double(get_param(toleranceBlock,'Value')) ~= tolerance
+                    set_param(toleranceBlock,'Value',num2str(tolerance,17));
+                end
+            elseif tolerance > 0
+                error('BusHarnessApp:LegacyTolerance','Use Load Testcase to Harness to add tolerance support before running.');
+            end
+            appendTestLog(sprintf('Floating-point absolute tolerance: %.15g',tolerance));
             verifyHarnessMatBeforeRun(savedHarnessFile(), selected, integration);
             if logical(fastRestart.Value)
                 appendTestLog("Smart Fast Restart: MAT scenarios verified; " + ...
@@ -1756,7 +1772,7 @@ renderRunLog();
                             string(recorded(recordedIndex).Diagnostic));
                     end
                 end
-                dataViewer.setResults(recorded, scenarioPath, modelSampleTime(harness), integration);
+                dataViewer.setResults(recorded, scenarioPath, modelSampleTime(harness), integration, tolerance, floatingPaths);
             catch dataFailure
                 appendTestLog(buildFailureLines(dataFailure, 'Data viewer'));
             end
@@ -2232,10 +2248,10 @@ renderRunLog();
     function updateCoverageVisibility()
         if coverageEnabled.Value
             metricGrid.Visible = 'on';
-            runOptions.RowHeight = {22, 26, 22, 108};
+            runOptions.RowHeight = {22, 26, 26, 22, 108};
         else
             metricGrid.Visible = 'off';
-            runOptions.RowHeight = {22, 26, 22, 0};
+            runOptions.RowHeight = {22, 26, 26, 22, 0};
         end
     end
 
@@ -2443,6 +2459,7 @@ renderRunLog();
             refreshSelectAllButtons();
         end
         fastRestart.Enable = enabled;
+        toleranceField.Enable = enabled;
         simulationMode.Enable = enabled;
         coverageEnabled.Enable = enabled;
         set(metricOptions, 'Enable', enabled);
