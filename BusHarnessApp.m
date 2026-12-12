@@ -219,7 +219,7 @@ uilabel(toleranceOptions,'Text','Absolute tolerance');
 toleranceField = uieditfield(toleranceOptions,'numeric','Limits',[0 Inf],'UpperLimitInclusive','off', ...
     'Value',0,'Tooltip','Floating-point equality tolerance, e.g. 0.001 or 0.01');
 coverageEnabled = uicheckbox(runOptions, 'Text', 'Enable Coverage', ...
-    'ValueChangedFcn', @(~, ~) updateCoverageVisibility());
+    'ValueChangedFcn', @onCoverageChanged);
 metricGrid = uigridlayout(runOptions, [5 2], 'RowHeight', {20, 20, 20, 20, 20}, ...
     'Padding', [0 0 0 0], 'RowSpacing', 2, 'ColumnSpacing', 5, 'Visible', 'off');
 metricLabels = {'Decision', 'Condition', 'MCDC', 'Lookup table', 'Signal range', ...
@@ -1119,6 +1119,9 @@ renderRunLog();
             removeLegacyMergedWorkbooks(merged, outputFolder, mergedFile);
             stepProgress(80,'Saving project metadata and refreshing UI');
             lastInfo = info;
+            if coverageEnabled.Value
+                syncHarnessCoverage(info.HarnessFile);
+            end
             if ~isempty(projectRoot)
                 [~, stem, extension] = fileparts(info.HarnessFile);
                 project.HarnessName = info.Harness;
@@ -1359,6 +1362,9 @@ renderRunLog();
             end
             stepProgress(65,'Saving and checking Test Manager file');
             checkCancel();
+            stage = 'configuring coverage';
+            syncHarnessCoverage(savedHarnessFile());
+            applyCoverageSettings(tf);
             stage = 'saving temporary Test Manager file';
             saveToFile(tf);
             % Close the temporary Test Manager handle after saving. This
@@ -1588,6 +1594,8 @@ renderRunLog();
                 appendTestLog("Smart Fast Restart: MAT scenarios verified; " + ...
                     "compiled-state reuse is controlled by Simulink Test Manager.");
             end
+            % Apply coverage before logging saves the harness and Fast Restart starts.
+            syncHarnessCoverage(savedHarnessFile());
             % Log model output ports for the Data/Output inspector.
             try
                 enableHarnessOutputLogging(harness);
@@ -2245,6 +2253,29 @@ renderRunLog();
         end
     end
 
+    function onCoverageChanged(~, event)
+        if busy, return; end
+        updateCoverageVisibility();
+        file = savedHarnessFile();
+        if isempty(file) || ~isfile(file), return; end
+        try
+            syncHarnessCoverage(file);
+        catch failure
+            coverageEnabled.Value = event.PreviousValue;
+            updateCoverageVisibility();
+            lines = buildFailureLines(failure,'Harness coverage');
+            appendTestLog(lines);
+            saveOperationErrorLog("Harness coverage",lines,@appendTestLog, ...
+                "Harness: " + string(file),strings(0,1));
+            uialert(app,failure.message,'Harness coverage');
+        end
+    end
+
+    function syncHarnessCoverage(file)
+        [name,setting] = setHarnessCoverage(file,logical(coverageEnabled.Value));
+        appendTestLog("Harness coverage [" + string(name) + "]: " + string(setting));
+    end
+
     function updateCoverageVisibility()
         if coverageEnabled.Value
             metricGrid.Visible = 'on';
@@ -2317,28 +2348,32 @@ renderRunLog();
         saveToFile(tfSync);
     end
 
-    function applyRunSettings(tf, tc, harness)
+    function applyCoverageSettings(tf)
         recordCoverage = coverageEnabled.Value;
         metrics = metricCodes([metricOptions.Value]);
         if recordCoverage && isempty(metrics)
             error('BusHarnessApp:CoverageMetrics', 'Select at least one coverage metric.');
         end
-        % Apply to the actual harness as well as the iteration test case.
-        % The output logging setup runs before this step, so it can still
-        % modify the model before enabling Fast Restart.
-        setHarnessFastRestart(savedHarnessFile(), logical(fastRestart.Value));
-        setProperty(tc, 'FastRestart', fastRestart.Value, 'SimulationMode', simulationMode.Value);
         coverage = getCoverageSettings(tf);
         if recordCoverage
             coverage.MetricSettings = string(metrics);
         end
         coverage.RecordCoverage = recordCoverage;
         coverage.MdlRefCoverage = recordCoverage;
+    end
+
+    function applyRunSettings(tf, tc, harness)
+        applyCoverageSettings(tf);
+        % Apply to the actual harness as well as the iteration test case.
+        % The output logging setup runs before this step, so it can still
+        % modify the model before enabling Fast Restart.
+        setHarnessFastRestart(savedHarnessFile(), logical(fastRestart.Value));
+        setProperty(tc, 'FastRestart', fastRestart.Value, 'SimulationMode', simulationMode.Value);
         % Save settings before restricting the enabled iterations for this run.
         saveToFile(tf);
         appendTestLog("Simulation: " + string(simulationMode.Value) + ...
             " | Fast Restart: " + string(fastRestart.Value) + ...
-            " | Coverage: " + string(recordCoverage));
+            " | Coverage: " + string(coverageEnabled.Value));
     end
 
     function appendTestLog(line)

@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.15.1] - 2026-12-12
+
+### Fixed
+- Synchronize Enable Coverage with the harness on toggle, harness generation, Build Test and Run Test. Verify and log the applied state.
+
 ## [1.15.0] - 2026-12-11
 
 ### Added
