@@ -1,10 +1,14 @@
-# Simulink Testing v1.15.1
+# Simulink Testing v1.15.2
 
 ## v1.10.1 — Integration Test verification intervals
 
 An output row (Type O) enables verification of that signal from its accumulated time up to, but excluding, the next change in the Excel Time column. Blank Time and zero-delay rows stay in the current time group. A time-only row or an input row with a positive delay also ends the previous group. An output at the final timestamp is checked through the end of its testcase. Unit Test keeps its previous behavior.
 
 Run **Build Harness** and **Build Test** once to use the updated Integration Test with an existing project.
+
+## v1.15.2 — Include Model Under Test in harness coverage and synchronize its in-memory coverage switch without saving the source model.
+
+- Release type: **PATCH**.
 
 ## v1.15.1 — Synchronize Enable Coverage with the harness on toggle, harness generation, Build Test and Run Test. Verify and log the applied state.
 

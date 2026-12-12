@@ -2272,8 +2272,9 @@ renderRunLog();
     end
 
     function syncHarnessCoverage(file)
-        [name,setting] = setHarnessCoverage(file,logical(coverageEnabled.Value));
+        [name,setting,source] = setHarnessCoverage(file,logical(coverageEnabled.Value),modelPath);
         appendTestLog("Harness coverage [" + string(name) + "]: " + string(setting));
+        appendTestLog("Model Under Test coverage [" + string(source) + "]: " + string(setting));
     end
 
     function updateCoverageVisibility()
