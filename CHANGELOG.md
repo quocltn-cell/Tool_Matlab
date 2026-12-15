@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.17.0] - 2026-12-15
+
+### Added
+- Support the same plain and min/max time formulas for Type I inputs and Type O expected outputs.
+
 ## [1.16.0] - 2026-12-15
 
 ### Added

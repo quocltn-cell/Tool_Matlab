@@ -10,26 +10,23 @@ limit = [];
 if ~isscalar(text) || ismissing(text), return; end
 number = '[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?';
 ramp = ['(' number ')\s*\*\s*(CurrentTime|EnableTime)'];
-if type == "O"
-    if ~startsWith(text,"=") && isempty(regexpi(char(text),'^(min|max)\s*\(','once'))
-        return
-    end
+if ~isempty(regexpi(char(text),'^=?\s*(min|max)\s*\(','once'))
     pattern = ['^=?\s*(min|max)\s*\(\s*' ramp '\s*,\s*(' number ')\s*\)$'];
     parts = regexpi(char(text),pattern,'tokens','once');
-    if isempty(parts)
-        error('BusHarness:InvalidTimeFormula', ...
-            'Invalid output Value "%s". Use min(5*CurrentTime,3600) or max(-5*EnableTime,-3600).',char(text));
+    if ~isempty(parts)
+        operation = lower(string(parts{1}));
+        limit = str2double(parts{4});
+        parts = parts(2:3);
     end
-    operation = lower(string(parts{1}));
-    limit = str2double(parts{4});
-    parts = parts(2:3);
-else
-    if ~startsWith(text,"="), return; end
+elseif startsWith(text,"=")
     parts = regexpi(char(text),['^=\s*' ramp '$'],'tokens','once');
-    if isempty(parts)
-        error('BusHarness:InvalidTimeFormula', ...
-            'Unsupported Value formula "%s". Use = 0.4*CurrentTime or = 0.4*EnableTime.',char(text));
-    end
+else
+    return
+end
+if isempty(parts)
+    error('BusHarness:InvalidTimeFormula', ...
+        'Invalid Type %s Value "%s". Use = 5*CurrentTime, min(5*CurrentTime,3600) or max(-5*EnableTime,-3600).', ...
+        char(type),char(text));
 end
 factor = str2double(parts{1});
 if any(~isfinite([factor limit]))
