@@ -892,21 +892,8 @@ else
 end
 for i = 1:numel(changes)
     try
-        [dynamicFormula, coefficient, clock] = testcaseTimeFormula(changes(i).Value);
+        [dynamicFormula, indices, formulaValue] = testcaseFormulaSamples(changes,i,time,sample);
         if dynamicFormula
-            if changes(i).Type ~= "I"
-                error('BusHarness:TimeFormulaInputOnly', ...
-                    'Time formulas are supported only for input (I) signals.');
-            end
-            if ~isscalar(sample) || ~(isnumeric(sample) || islogical(sample))
-                error('BusHarness:TimeFormulaType', ...
-                    'Time formulas require a scalar numeric input signal.');
-            end
-            formulaValue = coefficient * time(find(time >= changes(i).Time,1):end);
-            if strcmpi(clock, 'EnableTime')
-                formulaValue = coefficient * ...
-                    (time(find(time >= changes(i).Time,1):end) - changes(i).Time);
-            end
             validateSignalValueRange(formulaValue, sample);
         else
             newValue = testcaseSignalValue(changes(i), sample);
@@ -924,7 +911,8 @@ for i = 1:numel(changes)
     end
     first = find(time >= changes(i).Time, 1);
     if dynamicFormula
-        data(first:end,1) = cast(formulaValue, 'like', sample);
+        if isempty(formulaValue), continue; end
+        data(indices,1) = cast(formulaValue, 'like', sample);
     elseif isvector(sample)
         data(first:end,:) = repmat(reshape(current,1,[]), numel(time)-first+1, 1);
     else
@@ -1325,21 +1313,8 @@ updates = updates([updates.Signal] == path);
 for k = 1:numel(updates)
     update = updates(k);
     try
-        [dynamicFormula, coefficient, clock] = testcaseTimeFormula(update.Value);
+        [dynamicFormula, indices, formulaValue] = testcaseFormulaSamples(updates,k,time,sample);
         if dynamicFormula
-            if update.Type ~= "I"
-                error('BusHarness:TimeFormulaInputOnly', ...
-                    'Time formulas are supported only for input (I) signals.');
-            end
-            if ~isscalar(sample) || ~(isnumeric(sample) || islogical(sample))
-                error('BusHarness:TimeFormulaType', ...
-                    'Time formulas require a scalar numeric input signal.');
-            end
-            from = find(time >= update.Time, 1);
-            formulaValue = coefficient * time(from:end);
-            if strcmpi(clock, 'EnableTime')
-                formulaValue = coefficient * (time(from:end) - update.Time);
-            end
             validateSignalValueRange(formulaValue, sample);
         else
             requested = testcaseSignalValue(update, sample);
@@ -1351,7 +1326,8 @@ for k = 1:numel(updates)
     end
     from = find(time >= update.Time, 1);
     if dynamicFormula
-        data(from:end,1) = cast(formulaValue, 'like', sample);
+        if isempty(formulaValue), continue; end
+        data(indices,1) = cast(formulaValue, 'like', sample);
     elseif isscalar(element.Dimensions)
         data(from:end,:) = repmat(reshape(sample, 1, []), numel(time)-from+1, 1);
     else

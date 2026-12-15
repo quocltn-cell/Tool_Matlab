@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.16.0] - 2026-12-15
+
+### Added
+- Support min and max bounds on CurrentTime and EnableTime ramps for scalar Type O expected values during build and reload.
+
 ## [1.15.2] - 2026-12-12
 
 ### Fixed

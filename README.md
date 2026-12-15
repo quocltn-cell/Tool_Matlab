@@ -1,10 +1,14 @@
-# Simulink Testing v1.15.2
+# Simulink Testing v1.16.0
 
 ## v1.10.1 — Integration Test verification intervals
 
 An output row (Type O) enables verification of that signal from its accumulated time up to, but excluding, the next change in the Excel Time column. Blank Time and zero-delay rows stay in the current time group. A time-only row or an input row with a positive delay also ends the previous group. An output at the final timestamp is checked through the end of its testcase. Unit Test keeps its previous behavior.
 
 Run **Build Harness** and **Build Test** once to use the updated Integration Test with an existing project.
+
+## v1.16.0 — Support min and max bounds on CurrentTime and EnableTime ramps for scalar Type O expected values during build and reload.
+
+- Release type: **MINOR**.
 
 ## v1.15.2 — Include Model Under Test in harness coverage and synchronize its in-memory coverage switch without saving the source model.
 
@@ -247,6 +251,15 @@ Versions follow **Semantic Versioning 2.0.0** (`MAJOR.MINOR.PATCH`). The canonic
 - Static regression check: `python tests/check_zoom_controls.py`. An interactive MATLAB/Simulink test is still required.
 
 # Simulink Testing v1.2.77
+
+## Bounded expected outputs (Type O)
+
+Enter the Value as plain Excel text, with an optional leading equals sign.
+
+- `min(5*CurrentTime,3600)` gives 3595 at 719 s and 3600 from 720 s onward.
+- `max(-5*EnableTime,-3600)` starts at zero on the assignment row and stops decreasing at -3600 after 720 s.
+
+Use a numeric coefficient and a numeric limit with a scalar numeric output. CurrentTime is measured in seconds from simulation start. EnableTime is measured in seconds from the row. The next assignment to that signal replaces the formula. Build and reload generate the expected samples at the harness fixed step, subject to the existing 250,000-step limit. Unit and Integration verification windows remain unchanged.
 
 ## v1.2.77 — Dynamic Value formulas in Excel testcases
 

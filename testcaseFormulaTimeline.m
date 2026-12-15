@@ -1,5 +1,5 @@
 function time = testcaseFormulaTimeline(baseTime, updates, fixedStep)
-%TESTCASEFORMULATIMELINE Add fixed-step samples only when an input has formula.
+%TESTCASEFORMULATIMELINE Add fixed-step samples only for dynamic input or expected output values.
 % Keeps all original event times (seconds) including non-grid steps.
 time = unique(double(baseTime(:)));
 if isempty(time)
@@ -7,14 +7,13 @@ if isempty(time)
 end
 hasFormula = false;
 for k = 1:numel(updates)
-    [formula, ~, ~] = testcaseTimeFormula(updates(k).Value);
-    if formula
-        if updates(k).Type ~= "I"
-            error('BusHarness:TimeFormulaInputOnly', ...
-                'Excel row %d: CurrentTime/EnableTime formulas are supported only for input (I) signals.',updates(k).Row);
-        end
-        hasFormula = true;
+    try
+        formula = testcaseTimeFormula(updates(k).Value,updates(k).Type);
+    catch failure
+        throw(addCause(MException('BusHarness:InvalidTimeFormula', ...
+            'Excel row %d: %s',updates(k).Row,failure.message),failure));
     end
+    hasFormula = hasFormula || formula;
 end
 if ~hasFormula
     return

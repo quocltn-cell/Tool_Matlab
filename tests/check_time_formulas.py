@@ -9,11 +9,15 @@ assert 'rebuildExistingMatScenarios(cases, matFile, previous.(oldScenario)' in s
 assert "str2double(get_param(harness, 'FixedStep'))" in src
 assert 'time = testcaseFormulaTimeline(' in src
 assert src.count('testcaseFormulaTimeline(') == 2, 'Build and Reload must both expand the time grid'
-assert src.count('testcaseTimeFormula(') == 2, 'Both waveform writers must parse formulas'
+samples = (root / 'testcaseFormulaSamples.m').read_text(encoding='utf-8')
+assert src.count('testcaseFormulaSamples(') == 2
 assert src.count('validateSignalValueRange(formulaValue, sample)') == 2
-assert src.count("strcmpi(clock, 'EnableTime')") == 2
-assert src.count('data(from:end,1) = cast(formulaValue') == 1
-assert src.count('data(first:end,1) = cast(formulaValue') == 1
+assert src.count('data(indices,1) = cast(formulaValue') == 2
+assert 'testcaseTimeFormula(row.Value,row.Type)' in samples
+assert 'testcaseTimeFormula(updates(k).Value,updates(k).Type)' in grid
+assert "strcmpi(clock,'EnableTime')" in samples
+assert 'time < rows(k+1).Time' in samples
+assert 'min(values,limit)' in samples and 'max(values,limit)' in samples
 assert 'CurrentTime|EnableTime' in parser
 assert 'regexpi(' in parser and 'eval(' not in parser
 assert "{'stopped','initialized','compiled'}" in src
