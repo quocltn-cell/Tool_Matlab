@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.17.1] - 2026-12-16
+
+### Fixed
+- Use model-local coverage overrides for configuration references and log actual settings when Test Manager must handle coverage.
+
 ## [1.17.0] - 2026-12-15
 
 ### Added

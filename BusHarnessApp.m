@@ -1598,7 +1598,10 @@ renderRunLog();
             syncHarnessCoverage(savedHarnessFile());
             % Log model output ports for the Data/Output inspector.
             try
-                enableHarnessOutputLogging(harness);
+                loggingIssue = enableHarnessOutputLogging(harness);
+                if ~isempty(loggingIssue)
+                    appendTestLog(buildFailureLines(loggingIssue,'SignalLogging configuration reference'));
+                end
             catch loggingFailure
                 appendTestLog(buildFailureLines(loggingFailure, 'Output logging warning'));
             end
@@ -2272,9 +2275,10 @@ renderRunLog();
     end
 
     function syncHarnessCoverage(file)
-        [name,setting,source] = setHarnessCoverage(file,logical(coverageEnabled.Value),modelPath);
+        [name,setting,source,sourceSetting,notes] = setHarnessCoverage(file,logical(coverageEnabled.Value),modelPath);
         appendTestLog("Harness coverage [" + string(name) + "]: " + string(setting));
-        appendTestLog("Model Under Test coverage [" + string(source) + "]: " + string(setting));
+        appendTestLog("Model Under Test coverage [" + string(source) + "]: " + string(sourceSetting));
+        if ~isempty(notes), appendTestLog(notes); end
     end
 
     function updateCoverageVisibility()
@@ -3181,13 +3185,29 @@ else
 end
 end
 
-function enableHarnessOutputLogging(harness)
+function loggingIssue = enableHarnessOutputLogging(harness)
+loggingIssue = [];
 % Enable logging of Model Under Test output lines, not assessment expects.
 [~,name] = fileparts(char(harness));
 if isfile(harness), load_system(char(harness)); end
 block = [name '/Model Under Test'];
 ports = get_param(block,'PortHandles');
-set_param(name,'SignalLogging','on');
+if ~strcmpi(get_param(name,'SignalLogging'),'on')
+    if isa(getActiveConfigSet(name),'Simulink.ConfigSetRef')
+        try
+            if configset.reference.isParameterOverridden(name,'SignalLogging')
+                set_param(name,'SignalLogging','on');
+            else
+                configset.reference.overrideParameter(name,'SignalLogging','on');
+            end
+        catch issue
+            % Still mark output lines for the Test Manager logging request.
+            loggingIssue = issue;
+        end
+    else
+        set_param(name,'SignalLogging','on');
+    end
+end
 for k=1:numel(ports.Outport)
     lineHandle = get_param(ports.Outport(k),'Line');
     if lineHandle > 0

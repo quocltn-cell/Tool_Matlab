@@ -1,4 +1,4 @@
-function [name,setting,source] = setHarnessCoverage(file,enabled,modelFile)
+function [name,setting,source,sourceSetting,notes] = setHarnessCoverage(file,enabled,modelFile)
 % Synchronize the harness and its Model block without saving the source model.
 if nargin < 3, modelFile = ''; end
 name = loadExactModel(file);
@@ -14,12 +14,15 @@ elseif ~bdIsLoaded(source)
     load_system(source);
 end
 
+notes = strings(0,1);
 setting = 'off';
 if enabled, setting = 'on'; end
+sourceSetting = setting;
 harnessSwitch = coverageSwitch(name,enabled);
 sourceSwitch = coverageSwitch(source,enabled);
 if isempty(harnessSwitch) || isempty(sourceSwitch)
     setting = 'unavailable';
+    sourceSetting = setting;
     return
 end
 % Snapshot both configurations before changing either. EntireSystem includes
@@ -37,6 +40,8 @@ changed = ~strcmpi(previous,options(:,3));
 if ~any(changed), return; end
 wasDirty = strcmp(get_param(name,'Dirty'),'on');
 applied = [];
+created = false(size(changed));
+deferred = false(size(changed));
 try
     for k = 1:numel(previous)
         model = options{k,1};
@@ -47,10 +52,33 @@ try
             error('BusHarnessApp:CoverageBusy', ...
                 'Model "%s" is %s. Stop simulation and exit Fast Restart before changing coverage.',model,status);
         end
-        set_param(model,parameter,options{k,3});
+        if isa(getActiveConfigSet(model),'Simulink.ConfigSetRef')
+            % Never write to the shared workspace or dictionary configuration.
+            try
+                inherited = ~configset.reference.isParameterOverridden(model,parameter);
+                if inherited
+                    configset.reference.overrideParameter(model,parameter,options{k,3});
+                    created(k) = true;
+                else
+                    set_param(model,parameter,options{k,3});
+                end
+            catch issue
+                % Older releases and some parameters do not allow overrides.
+                % Test Manager applies RecordCoverage and MdlRefCoverage at run time.
+                deferred(k) = true;
+                notes(end+1,1) = "Coverage [" + string(model) + "] " + string(parameter) + ...
+                    " remains " + string(get_param(model,parameter)) + ...
+                    " (requested " + string(options{k,3}) + "). Using Test Manager settings at run time. " + ...
+                    string(issue.identifier) + " " + string(issue.message);
+                continue
+            end
+        else
+            set_param(model,parameter,options{k,3});
+        end
         applied(end+1) = k; %#ok<AGROW>
     end
     for k = 1:numel(previous)
+        if deferred(k), continue; end
         actual = get_param(options{k,1},options{k,2});
         if ~strcmpi(actual,options{k,3})
             error('BusHarnessApp:CoverageMismatch', ...
@@ -58,13 +86,19 @@ try
                 options{k,1},options{k,2},actual,options{k,3});
         end
     end
-    if ~wasDirty && any(changed & strcmp(options(:,1),name))
+    setting = get_param(name,harnessSwitch);
+    sourceSetting = get_param(source,sourceSwitch);
+    if ~wasDirty && any(strcmp(options(applied,1),name))
         save_system(name);
     end
 catch failure
     for k = fliplr(applied)
         try
-            set_param(options{k,1},options{k,2},previous{k});
+            if created(k)
+                configset.reference.restoreOverriddenParameter(options{k,1},options{k,2});
+            else
+                set_param(options{k,1},options{k,2},previous{k});
+            end
         catch restoreFailure
             failure = addCause(failure,restoreFailure);
         end
