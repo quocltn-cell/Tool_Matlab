@@ -1,4 +1,4 @@
-# Simulink Testing v1.19.0
+# Simulink Testing v1.19.1
 
 ## Imported Test Cases
 
@@ -7,6 +7,10 @@ Run Test groups imported cases by Excel workbook and worksheet. Keep runCaseTree
 Right-click a testcase or use its ⋯ button to run just that row, update its existing MAT scenario from the source worksheet, or open the harness with that scenario active. A single run leaves the batch selection intact. The badges show each iteration’s most recent overall result in the current project session. Report and Data results correspond to the latest run.
 
 Updating a single case clears its badge and invalidates the previous run report and plots. It preserves other MAT scenarios and the merged workbook. Use Load Testcase to Harness for interface changes. As with Reload Testcase, a compiled Signal Editor may need to exit Fast Restart to pick up changes.
+
+## v1.19.1 — Filter the Output Signals table while typing and preserve hidden selections, row colors and plotted waveforms.
+
+- Release type: **PATCH**.
 
 ## v1.19.0 — Group imported testcases by workbook and sheet with search, iteration verdicts, and per-case run, update and open actions.
 

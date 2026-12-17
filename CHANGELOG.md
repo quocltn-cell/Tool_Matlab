@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.19.1] - 2026-12-17
+
+### Fixed
+- Filter the Output Signals table while typing and preserve hidden selections, row colors and plotted waveforms.
+
 ## [1.19.0] - 2026-12-17
 
 ### Added

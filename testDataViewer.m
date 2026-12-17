@@ -17,6 +17,8 @@ state = struct('Names',strings(0,1),'Selected',1,'ScenarioFile','', ...
     'OutputChoices',strings(0,1),'SelectedOutputCase','');
 scenarioCache = struct('Name',{},'Modified',{},'Bytes',{},'Signals',{}, ...
     'Comparisons',{});
+outputNames = strings(0,1);
+outputColors = zeros(0,1);
 views = cell(1,2);
 for mode = 1:2
     if mode == 1, tab = inTab; else, tab = outTab; end
@@ -47,15 +49,19 @@ for mode = 1:2
     right = uipanel(main,'Title','Signals and Waveforms');
     rightGrid = uigridlayout(right,[6 1],'RowHeight',{29,112,26,32,22,'1x'}, ...
         'Padding',[8 7 8 7],'RowSpacing',4);
-    signalSearch = uieditfield(rightGrid,'text','Placeholder','Filter signals...', ...
-        'ValueChangedFcn',@(~,~) render(mode));
+    signalSearch = uieditfield(rightGrid,'text','Placeholder','Filter signals...');
     if mode == 1
+        signalSearch.ValueChangedFcn = @(~,~) render(mode);
         signalList = uitable(rightGrid,'Data',table(false(0,1),strings(0,1), ...
             'VariableNames',{'Selected','Signal'}), ...
             'ColumnName',{'Plot','Input Signals (Excel)'}, ...
             'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
             'RowName',{},'CellEditCallback',@(~,evt) runDataAction("Select input signal",@() chooseSignal(evt)));
     else
+        signalSearch.Placeholder = 'Search output by bus or signal name...';
+        signalSearch.ValueChangingFcn = @(~,evt) runDataAction("Filter outputs", ...
+            @() filterOutputList(evt.Value));
+        signalSearch.ValueChangedFcn = signalSearch.ValueChangingFcn;
         signalList = uitable(rightGrid,'Data',table(false(0,1),strings(0,1), ...
             'VariableNames',{'Selected','Signal'}), ...
             'ColumnName',{'Plot','Output Signals (Excel)'}, ...
@@ -429,17 +435,32 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             end
         end
         state.OutputChoices = intersect(state.OutputChoices,names,'stable');
-        v.SignalList.Data = table(ismember(names,state.OutputChoices),names, ...
-            'VariableNames',{'Selected','Signal'});
-        styleOutputSignalRows(v.SignalList,names);
+        outputNames = names;
+        outputColors = outputRowColors(names);
+        filterOutputList(v.SignalSearch.Value);
     end
 
-    function styleOutputSignalRows(signalTable,names)
+    function filterOutputList(query)
+        % Keep plots, zoom, cursor and selections independent of the visible rows.
+        list = views{2}.SignalList;
+        [rows,colors] = filterOutputSignals(outputNames,outputColors,state.OutputChoices,query);
+        if ~isequal(list.Data,rows), list.Data = rows; end
+        removeStyle(list);
+        list.ColumnName = {'Plot',sprintf('Output Signals (Excel)  %d / %d',height(rows),numel(outputNames))};
+        if any(colors < 0)
+            addStyle(list,uistyle('BackgroundColor',[1.00 0.88 0.88]),'row',find(colors < 0));
+        end
+        if any(colors > 0)
+            addStyle(list,uistyle('BackgroundColor',[0.87 0.97 0.88]),'row',find(colors > 0));
+        end
+    end
+
+    function colors = outputRowColors(names)
         % Color every Excel output row independently of Plot selection.
         % Red: a sample fails its expected comparison. Green: all checked samples
         % match. Missing, ambiguous or unchecked waveforms stay neutral.
+        colors = zeros(numel(names),1);
         try
-            removeStyle(signalTable);
             names = reshape(string(names),[],1);
             if isempty(names) || isempty(state.Results), return; end
             caseName = string(state.SelectedOutputCase);
@@ -451,8 +472,6 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             paired = pairOutputs(state.Results(resultIndex).Signals,expected,comparisons,state.Integration,state.Tolerance,state.FloatingPaths);
             if isempty(paired), return; end
             [tStart,tEnd,hasTimeline] = scenarioInputTimeline(cachedScenario(caseName));
-            redRows = [];
-            greenRows = [];
             for rowNumber = 1:numel(names)
                 match = false(numel(paired),1);
                 for signalNumber = 1:numel(paired)
@@ -463,16 +482,10 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 matched = paired(find(match,1));
                 comparison = compareOutputWaveforms(matched,tStart,tEnd,hasTimeline);
                 if comparison == "Different"
-                    redRows(end+1) = rowNumber; %#ok<AGROW>
+                    colors(rowNumber) = -1;
                 elseif comparison == "Equal"
-                    greenRows(end+1) = rowNumber; %#ok<AGROW>
+                    colors(rowNumber) = 1;
                 end
-            end
-            if ~isempty(redRows)
-                addStyle(signalTable,uistyle('BackgroundColor',[1.00 0.88 0.88]),'row',redRows);
-            end
-            if ~isempty(greenRows)
-                addStyle(signalTable,uistyle('BackgroundColor',[0.87 0.97 0.88]),'row',greenRows);
             end
         catch styleError
             % A read or graphics error must not hide the signal choices.
@@ -496,7 +509,13 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         if row < 1 || row > height(rows), return; end
         rows.Selected(row) = checked;
         if ~isequal(list.Data.Selected,rows.Selected), list.Data = rows; end
-        state.OutputChoices = reshape(string(rows.Signal(logical(rows.Selected))),[],1);
+        % A filtered row number is local to the table. Update only its full path.
+        name = rows.Signal(row);
+        if checked
+            state.OutputChoices = unique([state.OutputChoices(:);name],'stable');
+        else
+            state.OutputChoices(state.OutputChoices == name) = [];
+        end
         render(2);
     end
 
@@ -639,7 +658,8 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 signals = signals(keepOutput);
             end
         end
-        q = lower(strtrim(string(v.SignalSearch.Value)));
+        q = "";
+        if mode == 1, q = lower(strtrim(string(v.SignalSearch.Value))); end
         if strlength(q)>0 && ~isempty(signals)
             signals = signals(contains(lower(string({signals.Name})),q));
         end
@@ -1006,7 +1026,8 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             ctrlAlt = any(strcmpi(modifiers,'control')) && ...
                 any(strcmpi(modifiers,'alt'));
             mode = 1;
-            if strcmp(tabs.SelectedTab,outTab), mode = 2; end
+            if isequal(tabs.SelectedTab,outTab), mode = 2; end
+            if isprop(src,'CurrentObject') && isequal(src.CurrentObject,views{2}.SignalSearch), return; end
             if strcmp(key,'space') && isempty(modifiers)
                 fitView(mode,'all'); return
             elseif ctrlAlt && strcmp(key,'t')
