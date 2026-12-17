@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.18.0] - 2026-12-17
+
+### Added
+- Unify Run Test settings, show per-output verification intervals, and floor floating-point values for unsigned integer signals.
+
 ## [1.17.1] - 2026-12-16
 
 ### Fixed

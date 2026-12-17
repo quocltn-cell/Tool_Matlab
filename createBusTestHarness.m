@@ -330,7 +330,7 @@ try
         checkMode = add_block('simulink/Sources/Constant',[harness '/Verification Mode'], ...
             'Position',[660 55 705 85],'Value','0');
         end
-        set_param(checkMode,'UserData',period,'UserDataPersistent','on');
+        set_param(checkMode,'Tag','BusHarnessCheckpointV1','UserData',period,'UserDataPersistent','on');
         checkModePorts = get_param(checkMode,'PortHandles');
         checkModeSymbol = connectAssessmentInputs(harness, assessment, checkModePorts.Outport, ...
             "double", true, false, "IntegrationMode");
@@ -785,7 +785,7 @@ for c = 1:numel(cases)
         windowTimes = [];
         if track.IsWindow, windowTimes = windows; end
         values = comparisonTrack(rows(trackRows(:,j)), cases(c).DurationMs, ...
-            track.Bus, track.Signal, track.IsEventTime, windowTimes);
+            track.Bus, track.Signal, track.IsEventTime, windowTimes, fixedStep);
         element = getElement(dataset,track.Index);
         if isa(element,'Simulink.SimulationData.Signal')
             element.Values = values;
@@ -894,6 +894,7 @@ for i = 1:numel(changes)
     try
         [dynamicFormula, indices, formulaValue] = testcaseFormulaSamples(changes,i,time,sample);
         if dynamicFormula
+            formulaValue = floorUnsignedValue(formulaValue,sample);
             validateSignalValueRange(formulaValue, sample);
         else
             newValue = testcaseSignalValue(changes(i), sample);
@@ -1112,7 +1113,7 @@ for c = 1:numel(cases)
         rule = rules(j);
         busName = expectedNames(expectedPorts == rule.Port);
         updates = rows(string({rows.Type}) == "O" & [rows.Index] == rule.Port & string({rows.Signal}) == rule.Signal);
-        track = comparisonTrack(updates, cases(c).DurationMs, busName, rule.Signal, true, windows);
+        track = comparisonTrack(updates, cases(c).DurationMs, busName, rule.Signal, true, windows, fixedStep);
         scenario = addElement(scenario, track, char(eventNames(j)));
     end
     scenarioData.(char(labels(c))) = scenario;
@@ -1127,7 +1128,7 @@ for k = 1:numel(rules)
     actual = actualSymbols(actualPorts == rule.Port) + "." + rule.Signal;
     expected = expectedSymbols(expectedPorts == rule.Port) + "." + rule.Signal;
     mode = comparisonSymbols(k);
-    gate = integrationMode + " == 0 || " + eventSymbols(k) + " > 0";
+    gate = integrationMode + " == 0 || " + eventSymbols(k) + " >= " + integrationMode;
     operators = ["==", ">", "<", "~="];
     codes = [1, 4];
     if rule.Ordered, codes = 1:4; end
@@ -1194,14 +1195,12 @@ duration = testcase.DurationMs/1000;
 time = unique([0; testcase.TimePoints(:); duration; duration + fixedStep/2]);
 end
 
-function track = comparisonTrack(rows, durationMs, bus, signal, isEventTime, windowTimes)
+function track = comparisonTrack(rows, durationMs, bus, signal, isEventTime, windowTimes, fixedStep)
 isWindow = nargin >= 6 && ~isempty(windowTimes);
 time = unique([0; reshape([rows.Time],[],1); durationMs/1000]);
 if isscalar(time), time(end+1,1) = time(1)+1; end
 if isWindow
-    time = windowTimes;
-    % A signal is enabled only for the time group containing its O row.
-    data = double(ismember(time, [rows.Time]));
+    [time,data] = verificationWindow(windowTimes,[rows.Time],fixedStep);
 elseif isEventTime
     % Keep MAT-only reload compatible with existing single-sample harnesses.
     data = -ones(numel(time),1);
@@ -1217,6 +1216,7 @@ end
 track = setinterpmethod(timeseries(data,time),'zoh');
 track.UserData = struct('OutputComparisonBus',bus,'OutputComparisonSignal',signal, ...
     'OutputComparisonEventTime',isEventTime,'OutputComparisonWindow',isWindow);
+if isWindow, track.UserData.CheckpointEncoding = 1; end
 end
 
 function value = testcaseSignalValue(row, sample)
@@ -1229,6 +1229,7 @@ if any(mode == [2, 3]) && ~supportsOrdering(sample)
     error('BusHarness:OutputComparisonType', 'Operators > and < require a real numeric output.');
 end
 value = excelValue(operand, sample);
+value = floorUnsignedValue(value,sample);
 validateSignalValueRange(value, sample);
 end
 
@@ -1315,6 +1316,7 @@ for k = 1:numel(updates)
     try
         [dynamicFormula, indices, formulaValue] = testcaseFormulaSamples(updates,k,time,sample);
         if dynamicFormula
+            formulaValue = floorUnsignedValue(formulaValue,sample);
             validateSignalValueRange(formulaValue, sample);
         else
             requested = testcaseSignalValue(update, sample);

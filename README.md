@@ -1,10 +1,24 @@
-# Simulink Testing v1.17.1
+# Simulink Testing v1.18.0
 
-## v1.10.1 — Integration Test verification intervals
+## Run Test and Integration verify
 
-An output row (Type O) enables verification of that signal from its accumulated time up to, but excluding, the next change in the Excel Time column. Blank Time and zero-delay rows stay in the current time group. A time-only row or an input row with a positive delay also ends the previous group. An output at the final timestamp is checked through the end of its testcase. Unit Test keeps its previous behavior.
+Choose **Run Test → Test Settings → Integration verify**. Build Test creates one Test Manager case with the selected scenario iterations. You can change verification between runs.
 
-Run **Build Harness** and **Build Test** once to use the updated Integration Test with an existing project.
+| Choice | When the tool checks each output |
+|---|---|
+| Off (default) | From the first Type O row until another assignment to that signal or the end of the testcase. |
+| Checkpoint only | One sample at each Type O timestamp for that signal. |
+| Whole time group | From a Type O row up to but excluding the next positive Excel time change, including changes on input-only and time-only rows. |
+
+Excel times are cumulative delays in milliseconds. A final Type O row checks the last sample. In Data → Output a pale green band marks each active verification interval for the selected signal. The band indicates timing regardless of the verdict.
+
+For an existing project, run **Load Testcase to Harness** once to update the assessment and event tracks, then **Build Test** to replace the old two-case file. Reload Testcase alone updates MAT data and cannot install the new assessment.
+
+For unsigned integer inputs and expected outputs, the tool floors floating-point literals, parameter values and formula samples before checking the destination range and assigning the signal datatype. Both 16.4 and 16.9 become 16. Negative values and 256 for uint8 still fail validation.
+
+## v1.18.0 — Unify Run Test settings, show per-output verification intervals, and floor floating-point values for unsigned integer signals.
+
+- Release type: **MINOR**.
 
 ## v1.17.1 — Use model-local coverage overrides for configuration references and log actual settings when Test Manager must handle coverage.
 

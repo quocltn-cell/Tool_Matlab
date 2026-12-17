@@ -184,7 +184,8 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             state.Tolerance = tolerance;
             state.FloatingPaths = floatingPaths;
         end
-        state.Integration = nargin >= 4 && integration;
+        state.Integration = 0;
+        if nargin >= 4, state.Integration = double(integration); end
         % A result is Name, Status, Signals with individual Name, Time, Data.
         state.Results = testResults;
         if isempty(testResults)
@@ -734,6 +735,13 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 plotStep = 'creating cursor';
                 fullY = paddedSignalY(dataY);
                 ylim(ax,fullY);
+                if mode == 2 && s.Integration && ~isempty(s.Window)
+                    try
+                        shadeVerification(ax,s,fullY);
+                    catch shadeError
+                        reportDataFailure("Verification intervals for " + string(s.Name),shadeError);
+                    end
+                end
                 yl = ylim(ax);
                 if any(~isfinite(yl)) || yl(1)==yl(2), yl = [0 1]; end
                 marker = line(ax,[0 0],yl,'Color',[0.15 0.18 0.22], ...
@@ -1431,9 +1439,33 @@ name = regexprep(char(name),'\.+','.');
 name = string(regexprep(name,'^\.|\.$',''));
 end
 
+function shadeVerification(ax,s,limits)
+% Combine adjacent checked intervals in one noninteractive patch per axis.
+t = s.Window.Time(:);
+active = comparisonModeAt(s,t) ~= 0;
+edges = diff([false;active;false]);
+first = find(edges == 1);
+last = find(edges == -1);
+if isempty(first), return; end
+left = reshape(t(first),1,[]);
+right = reshape(t(min(last,numel(t))),1,[]);
+x = [left;right;right;left];
+y = repmat(reshape(limits([1 1 2 2]),4,1),1,numel(left));
+band = patch(ax,'XData',x,'YData',y,'FaceColor',[0.35 0.88 0.46], ...
+    'FaceAlpha',0.18,'EdgeColor','none','HitTest','off','PickableParts','none', ...
+    'Tag','VerificationIntervals');
+children = ax.Children;
+ax.Children = [children(children ~= band);band];
+% A checkpoint at the last plotted time has no visible span to its right.
+if ~isempty(s.ExpectTime) && left(end) == max(s.ExpectTime)
+    line(ax,[left(end) left(end)],limits,'Color',[0.26 0.72 0.35], ...
+        'LineStyle',':','HitTest','off','PickableParts','none');
+end
+end
+
 function drawMatching(ax,s,onClick)
 if isempty(s.ModelTime) || isempty(s.ExpectTime), return; end
-% Outside a verification window the overlay shows waveform equality.
+% In Integration verify, leave unchecked waveform segments uncolored.
 windowTimes = [];
 if s.Integration && ~isempty(s.Window)
     windowTimes = s.Window.Time(:);
@@ -1444,7 +1476,7 @@ if isempty(t), return; end
 a = samplesAt(s.ModelTime,s.ModelData,t);
 b = samplesAt(s.ExpectTime,s.ExpectData,t);
 mode = comparisonModeAt(s,t);
-mode(mode == 0) = 1;
+if ~s.Integration, mode(mode == 0) = 1; end
 matched = isfinite(a) & isfinite(b) & matchesExpected(a,b,mode,s.Tolerance);
 if ~any(matched), return; end
 
@@ -1484,7 +1516,7 @@ if pair.Integration
         mode(:) = 0;
     else
         enabled = samplesAt(pair.Window.Time,pair.Window.Data,time);
-        mode(~(enabled > 0)) = 0;
+        mode(~(enabled >= pair.Integration)) = 0;
     end
 end
 end

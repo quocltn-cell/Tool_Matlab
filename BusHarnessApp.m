@@ -147,11 +147,7 @@ openWelcome = uibutton(welcome, 'Text', 'Open Project', 'FontSize', 21, ...
     'ButtonPushedFcn', @(button, event) runWelcomeAction(button, event, @openProject));
 openWelcome.Layout.Row = 2;
 openWelcome.Layout.Column = 4;
-testModeLayout = uigridlayout(testTab,[1 1],'Padding',[0 0 0 0]);
-testModes = uitabgroup(testModeLayout,'SelectionChangedFcn',@switchTestMode);
-unitTestTab = uitab(testModes,'Title','Unit Test');
-integrationTestTab = uitab(testModes,'Title','Integration Test');
-testLayout = uigridlayout(unitTestTab, [4 3], ...
+testLayout = uigridlayout(testTab, [4 3], ...
     'RowHeight', {30, '1x', 8, '1x'}, 'ColumnWidth', {'3x', 8, '2x'}, ...
     'Padding', [12 12 12 12], 'RowSpacing', 10, 'BackgroundColor', paper);
 testActions = uigridlayout(testLayout, [1 5], ...
@@ -204,7 +200,7 @@ horizontalSplit.Layout.Column = 3;
 runSettings = uipanel(testLayout, 'Title', 'Test Settings', 'FontWeight', 'bold');
 runSettings.Layout.Row = 2;
 runSettings.Layout.Column = 3;
-runOptions = uigridlayout(runSettings, [5 1], 'RowHeight', {22, 26, 26, 22, 0}, ...
+runOptions = uigridlayout(runSettings, [6 1], 'RowHeight', {22, 26, 26, 26, 22, 0}, ...
     'Padding', [8 6 8 6], 'RowSpacing', 4, 'Scrollable', 'on');
 fastRestart = uicheckbox(runOptions, 'Text', 'Fast Restart mode', ...
     'ValueChangedFcn', @onFastRestartChanged);
@@ -218,6 +214,10 @@ toleranceOptions = uigridlayout(runOptions,[1 2],'ColumnWidth',{112,'1x'},'Paddi
 uilabel(toleranceOptions,'Text','Absolute tolerance');
 toleranceField = uieditfield(toleranceOptions,'numeric','Limits',[0 Inf],'UpperLimitInclusive','off', ...
     'Value',0,'Tooltip','Floating-point equality tolerance, e.g. 0.001 or 0.01');
+verifyOptions = uigridlayout(runOptions,[1 2],'ColumnWidth',{112,'1x'},'Padding',[0 0 0 0]);
+uilabel(verifyOptions,'Text','Integration verify');
+integrationVerify = uidropdown(verifyOptions,'Items',{'Off','Checkpoint only','Whole time group'}, ...
+    'Value','Off','Tooltip','Off holds each expected value until the next assignment to that output.');
 coverageEnabled = uicheckbox(runOptions, 'Text', 'Enable Coverage', ...
     'ValueChangedFcn', @onCoverageChanged);
 metricGrid = uigridlayout(runOptions, [5 2], 'RowHeight', {20, 20, 20, 20, 20}, ...
@@ -1260,14 +1260,6 @@ renderRunLog();
         end
     end
 
-    function switchTestMode(~,event)
-        if busy
-            testModes.SelectedTab = testLayout.Parent;
-            return
-        end
-        testLayout.Parent = event.NewValue;
-    end
-
     function buildTest(~, ~)
         if busy
             return
@@ -1355,11 +1347,8 @@ renderRunLog();
             stage = 'creating test suite';
             suite = createTestSuite(tf, [model '_TestSuite']);
             stage = 'creating simulation test cases and iterations';
-            addScenarioTestCase(suite, model, harness, active, scenarios, false, @checkCancel);
-            if getSimulinkBlockHandle([harness '/Verification Mode']) >= 0
-                addScenarioTestCase(suite, [model ' Integration Test'], harness, ...
-                    active, scenarios, true, @checkCancel);
-            end
+            addScenarioTestCase(suite, model, harness, active, scenarios, @checkCancel);
+            configureVerification(harness,integrationVerify.Value);
             stepProgress(65,'Saving and checking Test Manager file');
             checkCancel();
             stage = 'configuring coverage';
@@ -1499,13 +1488,13 @@ renderRunLog();
             uialert(app, 'Tick at least one test case.', 'Run Test');
             return
         end
-        integration = testModes.SelectedTab == integrationTestTab;
+        integration = verificationCode(integrationVerify.Value);
         beginProgress('Run Test','Preparing selected iterations');
         setBusy(true);
         cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
         reportResult = [];
         updateReportButton();
-        testMessages.Value = {sprintf('Preparing %s iterations...',testModes.SelectedTab.Title)};
+        testMessages.Value = {sprintf('Preparing iterations (Integration verify: %s)...',integrationVerify.Value)};
         runActiveLabel.Text = 'Testcase Running: —';
         renderRunLog();
         runStatusLabel.Text = 'Status: Preparing';
@@ -1548,18 +1537,7 @@ renderRunLog();
             if isempty(suite)
                 error('BusHarnessApp:TestSuite', 'The test suite is missing. Use Build Test.');
             end
-            if integration
-                if getSimulinkBlockHandle([harness '/Verification Mode']) < 0
-                    error('BusHarnessApp:IntegrationHarness', ...
-                        'Use Build Harness and Build Test before running Integration Test.');
-                end
-                tc = getTestCaseByName(suite, [model ' Integration Test']);
-                if isempty(tc)
-                    error('BusHarnessApp:IntegrationTestCase', 'Use Build Test to create Integration Test iterations.');
-                end
-            else
-                tc = getTestCaseByName(suite, model);
-            end
+            tc = getTestCaseByName(suite, model);
             if isempty(tc) || ~strcmp(getProperty(tc, 'Model'), harness)
                 error('BusHarnessApp:TestModel', 'The test file targets a different harness. Use Build Test.');
             end
@@ -1590,6 +1568,7 @@ renderRunLog();
             end
             appendTestLog(sprintf('Floating-point absolute tolerance: %.15g',tolerance));
             verifyHarnessMatBeforeRun(savedHarnessFile(), selected, integration);
+            configureVerification(harness,integrationVerify.Value);
             if logical(fastRestart.Value)
                 appendTestLog("Smart Fast Restart: MAT scenarios verified; " + ...
                     "compiled-state reuse is controlled by Simulink Test Manager.");
@@ -1840,7 +1819,7 @@ renderRunLog();
     function saveRunErrorLog(selected)
         context = ["Harness: " + string(project.HarnessFile); ...
             "Test Manager file: " + string(project.TestManagerFile); ...
-            "Test mode: " + string(testModes.SelectedTab.Title)];
+            "Integration verify: " + string(integrationVerify.Value)];
         saveOperationErrorLog("Run Test",testMessages.Value,@appendTestLog,context,selected);
     end
 
@@ -2284,10 +2263,10 @@ renderRunLog();
     function updateCoverageVisibility()
         if coverageEnabled.Value
             metricGrid.Visible = 'on';
-            runOptions.RowHeight = {22, 26, 26, 22, 108};
+            runOptions.RowHeight = {22, 26, 26, 26, 22, 108};
         else
             metricGrid.Visible = 'off';
-            runOptions.RowHeight = {22, 26, 26, 22, 0};
+            runOptions.RowHeight = {22, 26, 26, 26, 22, 0};
         end
     end
 
@@ -2346,10 +2325,6 @@ renderRunLog();
                 'Test Manager case targets a different harness; use Build Test.');
         end
         setProperty(tcSync, 'FastRestart', logical(enabled));
-        integrationCase = getTestCaseByName(suiteSync, [modelName ' Integration Test']);
-        if ~isempty(integrationCase)
-            setProperty(integrationCase, 'FastRestart', logical(enabled));
-        end
         saveToFile(tfSync);
     end
 
@@ -2500,6 +2475,7 @@ renderRunLog();
         end
         fastRestart.Enable = enabled;
         toleranceField.Enable = enabled;
+        integrationVerify.Enable = enabled;
         simulationMode.Enable = enabled;
         coverageEnabled.Enable = enabled;
         set(metricOptions, 'Enable', enabled);
@@ -2805,22 +2781,36 @@ if isempty(scenarios) || ~any(scenarios == string(active))
 end
 end
 
-function addScenarioTestCase(suite, name, harness, active, scenarios, integration, checkCancel)
+function code = verificationCode(choice)
+% Mode 1 retains compatibility with existing interval-based harnesses.
+code = find(strcmp(choice,{'Off','Whole time group','Checkpoint only'}),1)-1;
+end
+
+function configureVerification(harness,choice)
+code = verificationCode(choice);
+block = getSimulinkBlockHandle([harness '/Verification Mode']);
+if block < 0
+    if code == 0, return; end
+    error('BusHarnessApp:VerificationMode','Use Load Testcase to Harness to enable Integration verify.');
+end
+if code == 2 && ~strcmp(get_param(block,'Tag'),'BusHarnessCheckpointV1')
+    error('BusHarnessApp:CheckpointHarness', ...
+        'Use Load Testcase to Harness once to update Test Assessment for Checkpoint only.');
+end
+if str2double(get_param(block,'Value')) ~= code
+    set_param(block,'Value',num2str(code));
+end
+end
+
+function addScenarioTestCase(suite, name, harness, active, scenarios, checkCancel)
 tc = createTestCase(suite, 'simulation', name);
 setProperty(tc, 'Model', harness, 'SimulationMode', 'Normal', ...
     'UseSignalEditorScenarios', true, 'SignalEditorScenario', char(active));
-if integration
-    parameters = addParameterSet(tc,'Name','Integration Test');
-    addParameterOverride(parameters,'Value',1,'BlockPath',[harness '/Verification Mode']);
-end
 for k = 1:numel(scenarios)
     checkCancel();
     scenario = char(scenarios(k));
     iteration = sltestiteration;
     setTestParam(iteration, 'SignalEditorScenario', scenario);
-    if integration
-        setTestParam(iteration, 'ParameterSet', 'Integration Test');
-    end
     addIteration(tc, iteration, scenario);
 end
 end
@@ -3322,10 +3312,13 @@ if ~isempty(missing)
 end
 if integration
     step = str2double(get_param(harness,'FixedStep'));
+    if getSimulinkBlockHandle([harness '/Verification Mode']) < 0
+        error('BusHarnessApp:VerificationMode','Use Load Testcase to Harness to enable Integration verify.');
+    end
     period = get_param([harness '/Verification Mode'],'UserData');
     if ~isfinite(step) || step <= 0 || ~isscalar(period) || ~isfinite(period) || period <= 0
         error('BusHarnessApp:IntegrationSampleTime', ...
-            'Integration Test requires valid harness and assessment sample times. Use Build Harness.');
+            'Integration verify requires valid harness and assessment sample times. Use Build Harness.');
     end
     tolerance = min(step,period)*1e-6;
     for name = reshape(string(selected),1,[])
@@ -3333,11 +3326,18 @@ if integration
         [~, events] = outputComparisonSignals(stored.(char(name)));
         if isempty(events) || ~all([events.IsWindow])
             error('BusHarnessApp:IntegrationHarness', ...
-                'Use Build Harness and Build Test to enable interval verification in Integration Test.');
+                'Use Load Testcase to Harness to enable Integration verify.');
         end
         for event = events
             times = double(event.Track.Time(:));
-            points = times(event.Track.Data(:) > 0);
+            levels = event.Track.Data(:);
+            if isfield(event.Track.UserData,'CheckpointEncoding')
+                points = times(levels == 2);
+            elseif integration == 2
+                error('BusHarnessApp:CheckpointData','Use Load Testcase to Harness to update checkpoint data for "%s".',char(name));
+            else
+                points = times(levels > 0);
+            end
             offGrid = find(abs(points - round(points/step)*step) > tolerance | ...
                 abs(points - round(points/period)*period) > tolerance,1);
             if ~isempty(offGrid)
