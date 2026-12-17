@@ -4,6 +4,7 @@ function app = BusHarnessApp()
 %   Open the MATLAB project containing the model and data dictionary first.
 %   app = BusHarnessApp() returns the app figure handle.
 
+iconFolder = fullfile(fileparts(mfilename('fullpath')),'icons');
 navy = [0.08 0.16 0.26];
 blue = [0.10 0.32 0.60];
 paper = [0.96 0.97 0.99];
@@ -603,9 +604,9 @@ renderRunLog();
             'Padding', [0 0 0 0], 'RowSpacing', 5);
         controls.Layout.Row = row;
         controls.Layout.Column = [3 4];
-        uiimage(controls, 'ImageSource', roundActionIcon([0.07 0.49 0.25], true, controls.BackgroundColor), ...
+        uiimage(controls, 'ImageSource', fullfile(iconFolder,'add.svg'), 'ScaleMethod','fit', ...
             'Tooltip', ['Add ' label], 'ImageClickedFcn', @(~, ~) chooseExcel(label, isCommon));
-        uiimage(controls, 'ImageSource', roundActionIcon([0.73 0.13 0.18], false, controls.BackgroundColor), ...
+        uiimage(controls, 'ImageSource', fullfile(iconFolder,'remove.svg'), 'ScaleMethod','fit', ...
             'Tooltip', 'Remove selected files', 'ImageClickedFcn', @(~, ~) removeExcel(isCommon));
         openFile = uibutton(controls, 'Text', ['Open ' actionLabel], ...
             'ButtonPushedFcn', @(~, ~) openWorkbook(isCommon));
@@ -3144,21 +3145,6 @@ end
 
 function result = isAbsolutePath(file)
 result = ~isempty(regexp(file, '^(?:[A-Za-z]:[\\/]|/|\\\\)', 'once'));
-end
-
-function icon = roundActionIcon(color, isPlus, background)
-[x,y] = meshgrid(-17:17);
-circle = max(0, min(1, 16.5 - hypot(x,y)));
-mark = abs(x) <= 7 & abs(y) <= 1;
-if isPlus
-    mark = mark | (abs(y) <= 7 & abs(x) <= 1);
-end
-icon = zeros(35,35,3);
-for channel = 1:3
-    layer = background(channel) + (color(channel) - background(channel))*circle;
-    layer(mark) = 1;
-    icon(:,:,channel) = layer;
-end
 end
 
 function label = fileLabel(path)

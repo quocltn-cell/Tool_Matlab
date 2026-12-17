@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.19.2] - 2026-12-17
+
+### Fixed
+- Use scalable rounded-square SVG add and remove icons for Test Case and Test Common workbooks.
+
 ## [1.19.1] - 2026-12-17
 
 ### Fixed
