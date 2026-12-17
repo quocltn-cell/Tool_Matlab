@@ -31,6 +31,9 @@ modelPath = '';
 excelPaths = {};
 excelCases = struct('Name', {}, 'Rows', {}, 'DurationMs', {}, 'FirstRow', {}, 'LastRow', {});
 commonPaths = {};
+treeRevision = 0;
+runCatalog = struct('File',{},'Sheet',{},'Name',{});
+runVerdicts = strings(0,1);
 pendingCatalog = struct('Kind',{},'File',{},'Sheet',{},'Name',{});
 projectFile = '';
 project = emptyProject();
@@ -178,14 +181,14 @@ testcaseCount = uilabel(testcaseToolbar, 'Text', 'Select an Excel file to import
 testcaseSelectAll = uibutton(testcaseToolbar, 'Text', 'Select All', 'Enable', 'off', ...
     'ButtonPushedFcn', @(~, ~) toggleAllCases('imported'));
 % Keep logical checkbox data for Run Test and scenario mapping.
-% Visible scrollable rows have a real Open Harness button per testcase.
+% The HTML tree renders the same ordered rows used by Test Manager.
 testcaseList = uitable(testcaseGrid, 'Data', emptyTestcaseTable(), ...
     'ColumnName', {'Select', 'Test Case'}, 'ColumnEditable', [true false], ...
     'ColumnWidth', {54, 'auto'}, 'RowName', {}, 'Visible', 'off');
 testcaseList.Layout.Row = 2;
-testcaseRows = uigridlayout(testcaseGrid,[1 1], ...
-    'ColumnWidth',{'1x'}, 'RowHeight',{38}, ...
-    'Padding',[3 3 3 3], 'RowSpacing',4, 'Scrollable','on');
+testcaseRows = uihtml(testcaseGrid,'HTMLSource', ...
+    fullfile(fileparts(mfilename('fullpath')),'runCaseTree.html'), ...
+    'DataChangedFcn',@handleTreeAction);
 testcaseRows.Layout.Row = 2;
 % Visible separators restore the Run Test pane split. The Run Log has
 % a fixed pane size and the text area scrolls when the log grows.
@@ -498,6 +501,8 @@ renderRunLog();
         project = data;
         lastInfo = [];
         reportResult = [];
+        runCatalog = runCatalog([]);
+        runVerdicts = strings(0,1);
         testcaseList.Data = emptyTestcaseTable();
         renderRunTestcaseRows();
         pendingList.Data = emptyTestcaseTable();
@@ -743,6 +748,17 @@ renderRunLog();
             imported = importedScenarioNames();
             alreadyLoaded = ismember(harnessScenarioNames(names), imported);
             current = unique(names(alreadyLoaded),'stable');
+            [~,positions] = ismember(current,names);
+            newCatalog = entries(positions);
+            verdicts = strings(numel(current),1);
+            [known,old] = ismember(current,previousRun.TestCase);
+            for n = reshape(find(known),1,[])
+                if runCatalog(old(n)).File == newCatalog(n).File && runCatalog(old(n)).Sheet == newCatalog(n).Sheet
+                    verdicts(n) = runVerdicts(old(n));
+                end
+            end
+            runCatalog = newCatalog;
+            runVerdicts = verdicts;
             testcaseList.Data = table(ismember(current, selectedRun), current, ...
                 'VariableNames', {'Selected', 'TestCase'});
             renderRunTestcaseRows();
@@ -935,52 +951,101 @@ renderRunLog();
     end
 
     function renderRunTestcaseRows()
-        % Keep a real button beside each imported scenario.
         if ~isvalid(testcaseRows), return; end
-        delete(testcaseRows.Children);
         rows = testcaseList.Data;
-        count = height(rows);
-        testcaseRows.RowHeight = repmat({38},1,max(1,count));
-        if count == 0
-            emptyLabel = uilabel(testcaseRows,'Text','No imported testcases.', ...
-                'FontColor',muted);
-            emptyLabel.Layout.Row = 1; emptyLabel.Layout.Column = 1;
-            return
+        treeRevision = treeRevision + 1;
+        items = cell(1,height(rows));
+        for idx = 1:height(rows)
+            entry = runCatalog(idx);
+            items{idx} = struct('index',idx,'name',char(entry.Name), ...
+                'file',char(entry.File),'sheet',char(entry.Sheet), ...
+                'checked',logical(rows.Selected(idx)),'status',char(runVerdicts(idx)));
         end
-        for idx = 1:count
-            % A separate bordered card makes the three controls read as one
-            % testcase row and restores the pre-v1.4.0 visual grouping.
-            casePanel = uipanel(testcaseRows,'BorderType','line', ...
-                'BorderColor',[0.78 0.81 0.86], ...
-                'BackgroundColor',[1 1 1]);
-            casePanel.Layout.Row = idx;
-            casePanel.Layout.Column = 1;
-            caseRow = uigridlayout(casePanel,[1 3], ...
-                'ColumnWidth',{32,'1x',118},'RowHeight',{'1x'}, ...
-                'Padding',[6 1 6 1], 'ColumnSpacing',6);
-            tick = uicheckbox(caseRow,'Text','', ...
-                'Value',logical(rows.Selected(idx)), ...
-                'Enable',matlab.lang.OnOffSwitchState(~busy), ...
-                'ValueChangedFcn',@(src,~) onRunCaseChecked(idx,src.Value));
-            tick.Layout.Row = 1; tick.Layout.Column = 1;
-            nameLabel = uilabel(caseRow,'Text',char(rows.TestCase(idx)), ...
-                'Tooltip',char(rows.TestCase(idx)));
-            nameLabel.Layout.Row = 1; nameLabel.Layout.Column = 2;
-            openCase = uibutton(caseRow,'Text','Open Harness', ...
-                'Enable',matlab.lang.OnOffSwitchState(~busy), ...
-                'Tooltip','Open harness with this testcase active in Signal Editor', ...
-                'ButtonPushedFcn',@(~,~) openHarnessForTestcase(rows.TestCase(idx)));
-            openCase.Layout.Row = 1; openCase.Layout.Column = 3;
+        payload = struct('revision',treeRevision,'project',char(projectFile), ...
+            'busy',logical(busy),'canRun',strcmp(char(runTestButton.Enable),'on'),'rows',{items});
+        testcaseRows.Data = jsonencode(payload);
+    end
+
+    function handleTreeAction(src,~)
+        if busy, return; end
+        try
+            request = jsondecode(src.Data);
+            if ~isfield(request,'action') || request.revision ~= treeRevision, return; end
+            rows = testcaseList.Data;
+            idx = find(rows.TestCase == string(request.name));
+            if numel(idx) ~= 1, return; end
+            rows.Selected = ismember((1:height(rows))',request.checked(:));
+            testcaseList.Data = rows;
+            refreshSelectAllButtons();
+            switch string(request.action)
+                case "run"
+                    if strcmp(char(runTestButton.Enable),'on')
+                        runCases(rows.TestCase(idx));
+                    end
+                case "update"
+                    updateOneScenario(idx);
+                case "open"
+                    openHarnessForTestcase(rows.TestCase(idx));
+            end
+        catch failure
+            lines = buildFailureLines(failure,'Run Test tree');
+            appendTestLog(lines);
+            saveOperationErrorLog("Run Test tree",lines,@appendTestLog, ...
+                "Project: " + string(projectFile),strings(0,1));
+            renderRunTestcaseRows();
         end
     end
 
-    function onRunCaseChecked(idx,value)
-        if busy, return; end
-        rows = testcaseList.Data;
-        if idx < 1 || idx > height(rows), return; end
-        rows.Selected(idx) = logical(value);
-        testcaseList.Data = rows;
-        refreshSelectAllButtons();
+    function updateOneScenario(idx)
+        entry = runCatalog(idx);
+        names = testcaseList.Data.TestCase;
+        scenarios = harnessScenarioNames(names);
+        beginProgress('Update testcase','Reading Excel');
+        setBusy(true);
+        cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
+        context = ["Workbook: " + entry.File; "Sheet: " + entry.Sheet; ...
+            "Testcase: " + entry.Name; "Scenario: " + scenarios(idx)];
+        diagnostics = strings(0,1);
+        appendTestLog("Updating " + entry.Name + " from " + entry.Sheet);
+        try
+            checkCancel();
+            requireHarnessFunction('createBusTestHarness',8);
+            sourceCases = readHarnessExcel(entry.File,commonPaths, ...
+                entry.File + newline + entry.Sheet,@checkCancel);
+            match = find(string({sourceCases.Name}) == entry.Name);
+            if numel(match) ~= 1
+                error('BusHarnessApp:MissingCase','Testcase "%s" was moved or renamed. Reload the Excel list.',char(entry.Name));
+            end
+            one = sourceCases(match);
+            % Use the full-list scenario ID even when Excel names normalize alike.
+            one.Name = scenarios(idx);
+            stepProgress(50,'Updating one Signal Editor scenario');
+            harnessPath = savedHarnessFile();
+            requireFile(harnessPath,[".slx",".mdl"],'harness');
+            if isempty(modelPath)
+                error('BusHarnessApp:MissingModel','Select the project model before updating a testcase.');
+            end
+            [~,failure,diagnostics] = captureCommandDiagnostics(@() ...
+                createBusTestHarness(string(modelPath),"",entry.File,string(fileparts(harnessPath)), ...
+                "",string(harnessPath),@checkCancel,one));
+            if ~isempty(diagnostics), appendTestLog(diagnostics); end
+            if ~isempty(failure), rethrow(failure); end
+            setCancellable(false);
+            runVerdicts(idx) = "";
+            reportResult = [];
+            updateReportButton();
+            dataViewer.clear();
+            dataViewer.setExcelInputs(excelPaths,commonPaths);
+            appendTestLog("Updated MAT scenario " + scenarios(idx) + ...
+                ". Other scenarios unchanged. Signal Editor runtime cache not verified.");
+            finishProgress(true,'Testcase updated');
+        catch failure
+            finishProgress(false,'Testcase update stopped');
+            lines = buildFailureLines(failure,"Update testcase " + entry.Name);
+            appendTestLog(lines);
+            saveOperationErrorLog("Update testcase",[string(lines(:));string(diagnostics(:))], ...
+                @appendTestLog,context,entry.Name);
+        end
     end
 
     function refreshSelectAllButtons()
@@ -1113,6 +1178,7 @@ renderRunLog();
                 rethrow(buildFailure);
             end
             operationCommitted = true;
+            runVerdicts(:) = "";
             setCancellable(false);
             % Remove only files generated by the previous merge naming
             % scheme, and only after the harness/MAT operation succeeds.
@@ -1479,10 +1545,17 @@ renderRunLog();
     end
 
     function runSelectedTests(~, ~)
+        runCases("");
+    end
+
+    function runCases(singleCase)
         if busy
             return
         end
         rows = testcaseList.Data;
+        if singleCase ~= ""
+            rows.Selected = rows.TestCase == singleCase;
+        end
         if ~any(rows.Selected)
             appendTestLog('Run Test: Tick at least one test case.');
             uialert(app, 'Tick at least one test case.', 'Run Test');
@@ -1614,12 +1687,18 @@ renderRunLog();
             % can report individual iteration outcomes through this UI.
             totalCount = numel(selected);
             appendTestLog("Running: 0/" + string(totalCount));
-            runActiveLabel.Text = 'Testcase Running: All selected';
+            if singleCase == ""
+                runActiveLabel.Text = 'Testcase Running: All selected';
+            else
+                runActiveLabel.Text = char("Testcase Running: " + singleCase);
+            end
             progressRow = numel(testMessages.Value);
             drawnow;
             setRunStatus('Running');
             stepProgress(40,'Running Test Manager (duration not measurable by API)');
             checkCancel();
+            runVerdicts(rows.Selected) = "";
+            renderRunTestcaseRows();
             startRunMonitor(harness);
             % TestCase.run is synchronous. Timer callbacks can be delayed
             % while MATLAB is busy; the final elapsed time is authoritative.
@@ -1642,6 +1721,7 @@ renderRunLog();
             disabledCount = 0;
             unknownCount = 0;
             processedCount = 0;
+            runVerdicts(rows.Selected) = "incomplete";
             for k = 1:numel(result)
                 logResultDiagnostics(result(k), "Test case " + string(result(k).Name));
                 details = getIterationResults(result(k));
@@ -1653,6 +1733,17 @@ renderRunLog();
                         iterationLabel = "Iteration " + string(j);
                     end
                     iterationStatus = iterationOutcomeText(details(j).Outcome);
+                    caseIndex = find(rows.Selected & names == iterationLabel,1);
+                    if ~isempty(caseIndex)
+                        switch lower(strtrim(iterationStatus))
+                            case "passed"
+                                runVerdicts(caseIndex) = "pass";
+                            case "failed"
+                                runVerdicts(caseIndex) = "fail";
+                            otherwise
+                                runVerdicts(caseIndex) = "incomplete";
+                        end
+                    end
                     appendTestLog(iterationLabel + ": " + iterationStatus);
                     % Per-iteration duration is provided by Test Manager;
                     % do not divide the total run duration between cases.

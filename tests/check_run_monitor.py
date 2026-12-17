@@ -33,10 +33,9 @@ assert "splitHeightLabel" not in s
 assert "resizeRunLog" not in s
 assert "richRunLog = uihtml(testLogLayout" in s
 assert "richRunLog.Layout.Row = 3" in s
-assert "casePanel = uipanel(testcaseRows,'BorderType','line'" in s
-assert "casePanel.Layout.Row = idx" in s
-assert "caseRow = uigridlayout(casePanel,[1 3]" in s
-assert "openCase = uibutton(caseRow,'Text','Open Harness'" in s
+assert "testcaseRows = uihtml(testcaseGrid" in s
+assert "testcaseRows.Layout.Row = 2;" in s
+assert "openHarnessForTestcase(rows.TestCase(idx));" in s
 assert s.count("stopRunMonitor();") >= 4
 assert "'1x', '1x'}, 'ColumnWidth', {'3x', '2x'}" not in s
 print('PASS: layout split + status, compile diagnostic, timer and iteration timing')

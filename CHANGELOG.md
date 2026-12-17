@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.19.0] - 2026-12-17
+
+### Added
+- Group imported testcases by workbook and sheet with search, iteration verdicts, and per-case run, update and open actions.
+
 ## [1.18.0] - 2026-12-17
 
 ### Added

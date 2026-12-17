@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#192434;font:14px "Segoe UI",Arial,sans;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+header{padding:7px;border-bottom:1px solid #dfe4ea;background:#fafbfc}
+input[type=search]{border:1px solid #b3beca;border-radius:5px;padding:6px 8px 6px 32px;width:100%;font:inherit;background:white}
+header svg{position:absolute;left:16px;top:14px;pointer-events:none}
+main{overflow:auto;flex:auto;padding:5px 6px 16px;user-select:none}
+button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;text-align:left}
+button:focus-visible,input:focus-visible{outline:2px solid #2067ac;outline-offset:-2px}
+.branch,.leaf{display:flex;align-items:center;gap:8px;width:100%;min-height:33px;padding:4px 6px;border-radius:4px}
+.branch{font-weight:600}
+.branch:hover,.leaf:hover{background-color:#ebf3fd}
+.branch:before{content:"";border:5px solid transparent;border-top:6px solid #354352;transform:translateY(3px)}
+.branch[aria-expanded=false]:before{transform:rotate(-90deg) translateY(2px)}
+.folder{width:18px;height:13px;border-radius:2px;background:#f8bb21;position:relative;flex:none}
+.folder:before{content:"";position:absolute;top:-3px;width:8px;height:4px;border-radius:2px;background:#f8bb21}
+.book{width:18px;line-height:19px;color:white;background:#157549;border-radius:2px;text-align:center;font-size:12px;flex:none}
+.group{border-left:1px solid #d5dce4;margin-left:11px;padding-left:10px}
+.group>.branch,.leaf{position:relative}
+.group>.branch:after,.leaf:after{content:"";width:10px;position:absolute;left:-11px;border-top:1px solid #d5dce4}
+.caption{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:1;min-width:0}
+.leaf{padding:3px 5px 3px 10px;margin:1px 0}
+label{display:flex;align-items:center;gap:9px;min-width:0;flex:1;cursor:pointer;min-height:27px}
+input[type=checkbox]{width:16px;height:16px;margin:0;flex:none;accent-color:#215f9b}
+.pass{background:#e1f6e2}.fail{background:#ffe3e4}.incomplete{background:#fff3d5}
+.badge{font-size:11px;font-weight:700;color:white;padding:3px 7px;border-radius:5px}
+.pass .badge{background:#147537}.fail .badge{background:#ba2032}.incomplete .badge{background:#865907}
+.more{font-weight:bold;letter-spacing:1px;padding:3px 4px;border-radius:4px}
+.more:hover{background:#0001}
+#menu{position:fixed;padding:4px;background:white;border-radius:6px;box-shadow:0 3px 14px #0003;border:1px solid #b8c1cd;max-height:100vh;overflow:auto;max-width:100vw}
+#menu button{display:block;width:100%;padding:6px 14px;border-radius:3px}
+#menu button:last-child{border-top:1px solid #e1e6ed}
+#menu button:hover,#menu button:focus{background:#dbeeff}
+button:disabled{opacity:.55;cursor:default}
+p{color:#657489;text-align:center}
+</style>
+<header><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="#576575" stroke-width="1.8"><circle cx="8" cy="8" r="6"/><path d="M12.5 12.5L18 18"/></svg><input type="search" placeholder="Tìm testcase..." aria-label="Tìm testcase"></header>
+<main></main>
+<div id="menu" hidden>
+<button data-action="run">Chạy testcase này</button>
+<button data-action="update">Cập nhật testcase này</button>
+<button data-action="open">Mở Harness</button>
+</div>
+<script>
+function setup(component){
+ const main=document.querySelector('main'),search=document.querySelector('input'),menu=document.getElementById('menu');
+ let state={rows:[]},target,serial=0;
+ const collapsed=new Set();
+ function element(parent,tag,cls,text){
+   const el=document.createElement(tag);el.className=cls;
+   if(text!==undefined)el.textContent=text;
+   parent.appendChild(el);return el;
+ }
+ function send(action,row){
+   if(state.busy)return;
+   component.Data=JSON.stringify({action,name:row.name,revision:state.revision,serial:++serial,
+     checked:state.rows.filter(r=>r.checked).map(r=>r.index)});
+ }
+ function close(){menu.hidden=true;target=null}
+ function show(row,x,y){
+   if(state.busy)return;
+   target=row;menu.hidden=false;
+   menu.querySelector('[data-action=run]').disabled=!state.canRun;
+   menu.style.left=Math.max(0,Math.min(x,innerWidth-menu.offsetWidth-3))+'px';
+   menu.style.top=Math.max(0,Math.min(y,innerHeight-menu.offsetHeight-3))+'px';
+   menu.querySelector('button:enabled').focus();
+ }
+ menu.onclick=e=>{if(target && e.target.dataset.action){send(e.target.dataset.action,target);close()}};
+ document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))close()});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+ window.addEventListener('blur',close); main.onscroll=close;
+ function branch(parent,key,title,kind,filter){
+   const b=element(parent,'button','branch');b.title=title;
+   element(b,'span',kind,kind==='book'?'X':'');
+   element(b,'span','caption',kind==='book'?title.split(/[\\/]/).pop():title);
+   const children=element(parent,'div','group');
+   function expand(yes){children.hidden=!yes;b.setAttribute('aria-expanded',String(yes))}
+   expand(filter||!collapsed.has(key));
+   b.onclick=()=>{if(children.hidden)collapsed.delete(key);else collapsed.add(key);expand(children.hidden)};
+   return children;
+ }
+ function draw(){
+   close();const scroll=main.scrollTop;main.textContent='';
+   const q=search.value.trim().toLowerCase(),files=new Map(),sheets=new Map();
+   for(const row of state.rows){
+     if(!row.name.toLowerCase().includes(q))continue;
+     if(!files.has(row.file))files.set(row.file,branch(main,row.file,row.file,'book',!!q));
+     const key=JSON.stringify([row.file,row.sheet]);
+     if(!sheets.has(key))sheets.set(key,branch(files.get(row.file),key,row.sheet,'folder',!!q));
+     const item=element(sheets.get(key),'div','leaf '+row.status);
+     const label=element(item,'label','');label.title=row.name;
+     const box=element(label,'input','');box.type='checkbox';box.checked=row.checked;box.disabled=state.busy;
+     box.onchange=()=>{row.checked=box.checked;send('select',row)};
+     element(label,'span','caption',row.name);
+     if(row.status)element(item,'span','badge',row.status.toUpperCase());
+     const more=element(item,'button','more','⋯');more.disabled=state.busy;
+     more.setAttribute('aria-label','Tùy chọn '+row.name);
+     more.onclick=()=>{const r=more.getBoundingClientRect();show(row,r.left,r.bottom)};
+     item.oncontextmenu=e=>{e.preventDefault();show(row,e.clientX,e.clientY)};
+   }
+   if(!files.size)element(main,'p','',q?'Không tìm thấy testcase.':'Chưa có testcase được import.');
+   main.scrollTop=scroll;
+ }
+ function receive(){
+   if(!component.Data)return;
+   const data=JSON.parse(component.Data);
+   if(!Array.isArray(data.rows))return;
+   if(state.project!==data.project){search.value='';collapsed.clear();main.scrollTop=0}
+   state=data;draw();
+ }
+ search.oninput=draw;
+ component.addEventListener('DataChanged',receive);receive();
+}
+</script>
+</html>
