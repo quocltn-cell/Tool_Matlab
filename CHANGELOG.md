@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.20.0] - 2026-12-17
+
+### Added
+- Show inputs and outputs together in Data with a shared testcase, cursor and zoom
+
 ## [1.19.2] - 2026-12-17
 
 ### Fixed

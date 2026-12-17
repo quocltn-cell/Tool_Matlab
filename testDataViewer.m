@@ -5,117 +5,101 @@ if nargin < 2
     appendDiagnostic = @(lines) warning('SimulinkTesting:DataViewer','%s',strjoin(lines,newline));
 end
 ink = [0.12 0.19 0.30];
-root = uigridlayout(parent,[1 1],'Padding',[8 8 8 8]);
-tabs = uitabgroup(root);
-inTab = uitab(tabs,'Title','Input');
-outTab = uitab(tabs,'Title','Output');
 state = struct('Names',strings(0,1),'Selected',1,'ScenarioFile','', ...
     'Results',struct('Name',{},'Status',{},'Signals',{}),'SampleTime',NaN, ...
-    'InputError','', 'Integration',false,'Tolerance',0,'FloatingPaths',strings(0,1), 'ExcelInputs',struct('Name',{},'Signals',{}), ...
-    'InputChoices',strings(0,1),'CheckedSignals',strings(0,1), ...
+    'PlotDiagnostic','', 'Integration',false,'Tolerance',0,'FloatingPaths',strings(0,1), 'ExcelInputs',struct('Name',{},'Signals',{}), ...
+    'VisibleCases',strings(0,1),'CheckedSignals',strings(0,1), ...
     'ExcelOutputs',struct('Name',{},'Signals',{}), ...
-    'OutputChoices',strings(0,1),'SelectedOutputCase','');
+    'OutputChoices',strings(0,1),'SelectedCase','');
 scenarioCache = struct('Name',{},'Modified',{},'Bytes',{},'Signals',{}, ...
     'Comparisons',{});
 outputNames = strings(0,1);
 outputColors = zeros(0,1);
-views = cell(1,2);
-for mode = 1:2
-    if mode == 1, tab = inTab; else, tab = outTab; end
-    main = uigridlayout(tab,[1 2],'ColumnWidth',{260,'1x'},'Padding',[6 6 6 6], ...
-        'ColumnSpacing',8);
-    left = uipanel(main,'Title','Test Cases');
-    % Both Input and Output use the same compact selection layout.
-    % Pass/Fail are indicated by row colors instead of a separate list box.
-    chooser = uigridlayout(left,[4 1],'RowHeight',{25,26,26,'1x'}, ...
-        'Padding',[7 8 7 8],'RowSpacing',6);
-    info = uilabel(chooser,'Text','Run Test to view data','FontColor',ink);
-    search = uieditfield(chooser,'text','Placeholder','Search testcase name...', ...
-        'ValueChangedFcn',@(~,~) safelyRebuildCases(mode));
-    uilabel(chooser,'Text','Select one testcase:','FontColor',ink);
-    if mode == 1
-        cases = uitable(chooser,'Data',table(false(0,1),strings(0,1), ...
-            'VariableNames',{'Selected','TestCase'}), ...
-            'ColumnName',{'Select','Test Case'},'ColumnEditable',[true false], ...
-            'ColumnWidth',{58,'auto'},'RowName',{}, ...
-            'CellEditCallback',@(~,evt) runDataAction("Select input testcase",@() selectInputCase(evt)));
-    else
-        cases = uitable(chooser,'Data',table(false(0,1),strings(0,1), ...
-            'VariableNames',{'Selected','TestCase'}), ...
-            'ColumnName',{'Select','Test Case'},'ColumnEditable',[true false], ...
-            'ColumnWidth',{58,'auto'},'RowName',{}, ...
-            'CellEditCallback',@(~,evt) runDataAction("Select output testcase",@() selectOutputCase(evt)));
-    end
-    right = uipanel(main,'Title','Signals and Waveforms');
-    rightGrid = uigridlayout(right,[6 1],'RowHeight',{29,112,26,32,22,'1x'}, ...
-        'Padding',[8 7 8 7],'RowSpacing',4);
-    signalSearch = uieditfield(rightGrid,'text','Placeholder','Filter signals...');
-    if mode == 1
-        signalSearch.ValueChangedFcn = @(~,~) render(mode);
-        signalList = uitable(rightGrid,'Data',table(false(0,1),strings(0,1), ...
-            'VariableNames',{'Selected','Signal'}), ...
-            'ColumnName',{'Plot','Input Signals (Excel)'}, ...
-            'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
-            'RowName',{},'CellEditCallback',@(~,evt) runDataAction("Select input signal",@() chooseSignal(evt)));
-    else
-        signalSearch.Placeholder = 'Search output by bus or signal name...';
-        signalSearch.ValueChangingFcn = @(~,evt) runDataAction("Filter outputs", ...
-            @() filterOutputList(evt.Value));
-        signalSearch.ValueChangedFcn = signalSearch.ValueChangingFcn;
-        signalList = uitable(rightGrid,'Data',table(false(0,1),strings(0,1), ...
-            'VariableNames',{'Selected','Signal'}), ...
-            'ColumnName',{'Plot','Output Signals (Excel)'}, ...
-            'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
-            'RowName',{},'CellEditCallback',@(~,evt) runDataAction("Select output signal",@() chooseOutputSignal(evt)), ...
-            'CellSelectionCallback',@(~,evt) runDataAction("Show output signal",@() showOutputByName(evt)));
-    end
-    position = uigridlayout(rightGrid,[1 3], ...
-        'ColumnWidth',{120,'1x',95},'Padding',[0 0 0 0], ...
-        'ColumnSpacing',8);
-    uilabel(position,'Text','Cursor (seconds)');
-    cursor = uislider(position,'Limits',[0 1],'Value',0,'MajorTicks',[], ...
-        'ValueChangingFcn',@(~,evt) sliderChanging(mode,evt), ...
-        'ValueChangedFcn',@(src,evt) sliderChanged(mode,src,evt));
-    cursorTime = uieditfield(position,'numeric','Value',0, ...
-        'Tooltip','Enter a time in seconds and press Enter', ...
-        'ValueChangedFcn',@(src,~) runDataAction("Set cursor time",@() changeCursor(mode,src.Value)));
-    % SDI-style drag tools. Selection mode is independent for each tab.
-    % Mouse drag outlines the area; fit commands do not depend on mode.
-    zoomBar = uigridlayout(rightGrid,[1 6], ...
-        'ColumnWidth',{162,92,70,82,82,'1x'}, ...
-        'Padding',[0 0 0 0],'ColumnSpacing',4);
-    zoomPicker = uidropdown(zoomBar,'Items', ...
-        {'Cursor','Zoom In','Zoom Time','Zoom Y'},'Value','Cursor', ...
-        'Tooltip','Choose a pointer: drag a rectangle for Zoom In, horizontal range for Zoom Time, or vertical range for Zoom Y', ...
-        'ValueChangedFcn',@(src,~) runDataAction("Change pointer mode",@() changePointerMode(mode,src.Value)));
-    uibutton(zoomBar,'Text','- Zoom Out', ...
-        'Tooltip','Zoom out by 2x; uses the current time cursor and selected subplot', ...
-        'ButtonPushedFcn',@(~,~) runDataAction("Zoom out",@() changeZoom(mode,'out')));
-    uibutton(zoomBar,'Text','Fit [ ]', ...
-        'Tooltip','Fit to view (Space)', ...
-        'ButtonPushedFcn',@(~,~) runDataAction("Fit plots",@() fitView(mode,'all')));
-    uibutton(zoomBar,'Text','Fit X', ...
-        'Tooltip','Fit to view in time (Ctrl+Alt+T)', ...
-        'ButtonPushedFcn',@(~,~) runDataAction("Fit time axis",@() fitView(mode,'x')));
-    uibutton(zoomBar,'Text','Fit Y', ...
-        'Tooltip','Fit selected subplot to view in Y (Ctrl+Alt+Y)', ...
-        'ButtonPushedFcn',@(~,~) runDataAction("Fit value axis",@() fitView(mode,'y')));
-    focusLabel = uilabel(zoomBar,'Text','Cursor | plot 1', ...
-        'FontColor',ink,'FontSize',10, ...
-        'Tooltip','Select a subplot by clicking it; drag to zoom using the chosen pointer');
-    diagnosticLabel = uilabel(rightGrid,'Text','Select a testcase to display its signals.', ...
-        'FontColor',ink,'FontSize',11);
-    scroll = uigridlayout(rightGrid,[1 1],'Scrollable','on', ...
-        'Padding',[4 4 4 4]);
-    views{mode} = struct('Info',info,'Search',search,'Cases',cases, ...
-        'SignalList',signalList, ...
-        'SignalSearch',signalSearch,'Cursor',cursor,'CursorTime',cursorTime,'Scroll',scroll, ...
-        'Diagnostic',diagnosticLabel, ...
-        'Traces',{{}},'Markers',{{}},'Readouts',{{}},'CurrentSignals',[], ...
-        'Axes',{{}},'DataYLimits',zeros(0,2),'FullXLim',[0 1], ...
-        'FocusedAxis',1,'Focus',focusLabel,'ZoomMode',zoomPicker,'Pointer','Cursor', ...
-        'CursorValue',0);
-end
+inputNames = strings(0,1);
+main = uigridlayout(parent,[1 2],'ColumnWidth',{260,'1x'},'Padding',[6 6 6 6], ...
+    'ColumnSpacing',8);
+left = uipanel(main,'Title','Test Cases');
+% Pass/Fail are indicated by row colors instead of a separate list box.
+chooser = uigridlayout(left,[4 1],'RowHeight',{25,26,26,'1x'}, ...
+    'Padding',[7 8 7 8],'RowSpacing',6);
+info = uilabel(chooser,'Text','Run Test to view data','FontColor',ink);
+search = uieditfield(chooser,'text','Placeholder','Search testcase name...', ...
+    'ValueChangedFcn',@(~,~) safelyRebuildCases());
+uilabel(chooser,'Text','Select one testcase:','FontColor',ink);
+cases = uitable(chooser,'Data',table(false(0,1),strings(0,1), ...
+    'VariableNames',{'Selected','TestCase'}), ...
+    'ColumnName',{'Select','Test Case'},'ColumnEditable',[true false], ...
+    'ColumnWidth',{58,'auto'},'RowName',{}, ...
+    'CellEditCallback',@(~,evt) runDataAction("Select testcase",@() selectCase(evt)));
+right = uipanel(main,'Title','Signals and Waveforms');
+rightGrid = uigridlayout(right,[6 1],'RowHeight',{29,112,26,32,22,'1x'}, ...
+    'Padding',[8 7 8 7],'RowSpacing',4);
+filters = uigridlayout(rightGrid,[1 2],'Padding',[0 0 0 0]);
+lists = uigridlayout(rightGrid,[1 2],'Padding',[0 0 0 0]);
+inputSearch = uieditfield(filters,'text','Placeholder','Search input by bus or signal name...', ...
+    'ValueChangingFcn',@(~,evt) runDataAction("Filter inputs",@() filterInputList(evt.Value)));
+inputSearch.ValueChangedFcn = inputSearch.ValueChangingFcn;
+signalSearch = uieditfield(filters,'text','Placeholder','Search output by bus or signal name...');
+inputList = uitable(lists,'Data',table(false(0,1),strings(0,1), ...
+    'VariableNames',{'Selected','Signal'}), ...
+    'ColumnName',{'Plot','Input Signals (Excel)'}, ...
+    'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
+    'RowName',{},'CellEditCallback',@(~,evt) runDataAction("Select input signal",@() chooseSignal(evt)));
+signalSearch.ValueChangingFcn = @(~,evt) runDataAction("Filter outputs", ...
+    @() filterOutputList(evt.Value));
+signalSearch.ValueChangedFcn = signalSearch.ValueChangingFcn;
+signalList = uitable(lists,'Data',table(false(0,1),strings(0,1), ...
+    'VariableNames',{'Selected','Signal'}), ...
+    'ColumnName',{'Plot','Output Signals (Excel)'}, ...
+    'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
+    'RowName',{},'CellEditCallback',@(~,evt) runDataAction("Select output signal",@() chooseOutputSignal(evt)), ...
+    'CellSelectionCallback',@(~,evt) runDataAction("Show output signal",@() showOutputByName(evt)));
+position = uigridlayout(rightGrid,[1 3], ...
+    'ColumnWidth',{120,'1x',95},'Padding',[0 0 0 0], ...
+    'ColumnSpacing',8);
+uilabel(position,'Text','Cursor (seconds)');
+cursor = uislider(position,'Limits',[0 1],'Value',0,'MajorTicks',[], ...
+    'ValueChangingFcn',@(~,evt) sliderChanging(evt), ...
+    'ValueChangedFcn',@(src,evt) sliderChanged(src,evt));
+cursorTime = uieditfield(position,'numeric','Value',0, ...
+    'Tooltip','Enter a time in seconds and press Enter', ...
+    'ValueChangedFcn',@(src,~) runDataAction("Set cursor time",@() changeCursor(src.Value)));
+% SDI-style drag tools.
+% Mouse drag outlines the area; fit commands do not depend on mode.
+zoomBar = uigridlayout(rightGrid,[1 6], ...
+    'ColumnWidth',{162,92,70,82,82,'1x'}, ...
+    'Padding',[0 0 0 0],'ColumnSpacing',4);
+zoomPicker = uidropdown(zoomBar,'Items', ...
+    {'Cursor','Zoom In','Zoom Time','Zoom Y'},'Value','Cursor', ...
+    'Tooltip','Choose a pointer: drag a rectangle for Zoom In, horizontal range for Zoom Time, or vertical range for Zoom Y', ...
+    'ValueChangedFcn',@(src,~) runDataAction("Change pointer mode",@() changePointerMode(src.Value)));
+uibutton(zoomBar,'Text','- Zoom Out', ...
+    'Tooltip','Zoom out by 2x; uses the current time cursor and selected subplot', ...
+    'ButtonPushedFcn',@(~,~) runDataAction("Zoom out",@() changeZoom('out')));
+uibutton(zoomBar,'Text','Fit [ ]', ...
+    'Tooltip','Fit to view (Space)', ...
+    'ButtonPushedFcn',@(~,~) runDataAction("Fit plots",@() fitView('all')));
+uibutton(zoomBar,'Text','Fit X', ...
+    'Tooltip','Fit to view in time (Ctrl+Alt+T)', ...
+    'ButtonPushedFcn',@(~,~) runDataAction("Fit time axis",@() fitView('x')));
+uibutton(zoomBar,'Text','Fit Y', ...
+    'Tooltip','Fit selected subplot to view in Y (Ctrl+Alt+Y)', ...
+    'ButtonPushedFcn',@(~,~) runDataAction("Fit value axis",@() fitView('y')));
+focusLabel = uilabel(zoomBar,'Text','Cursor | plot 1', ...
+    'FontColor',ink,'FontSize',10, ...
+    'Tooltip','Select a subplot by clicking it; drag to zoom using the chosen pointer');
+diagnosticLabel = uilabel(rightGrid,'Text','Select a testcase to display its signals.', ...
+    'FontColor',ink,'FontSize',11);
+scroll = uigridlayout(rightGrid,[1 1],'Scrollable','on', ...
+    'Padding',[4 4 4 4]);
+view = struct('Info',info,'Search',search,'Cases',cases, ...
+    'SignalList',signalList, ...
+    'SignalSearch',signalSearch,'Cursor',cursor,'CursorTime',cursorTime,'Scroll',scroll, ...
+    'Diagnostic',diagnosticLabel, ...
+    'Traces',{{}},'Markers',{{}},'Readouts',{{}},'CurrentSignals',[], ...
+    'Axes',{{}},'DataYLimits',zeros(0,2),'FullXLim',[0 1], ...
+    'FocusedAxis',1,'Focus',focusLabel,'ZoomMode',zoomPicker,'Pointer','Cursor', ...
+    'CursorValue',0);
 viewer.refresh = @refresh;
 viewer.setResults = @setResults;
 viewer.clear = @clearAll;
@@ -127,7 +111,7 @@ priorKeyHandler = viewerFigure.WindowKeyPressFcn;
 viewerFigure.WindowKeyPressFcn = @handleZoomKey;
 % While dragging we temporarily replace the existing app mouse-move
 % callback (Project menu hover). Restore it immediately on mouse up.
-dragState = struct('Active',false,'Mode',0,'Axis',[], ...
+dragState = struct('Active',false,'Axis',[], ...
     'Start',[0 0],'Rectangle',[], 'MotionCallback',[], 'UpCallback',[]);
 
 
@@ -149,10 +133,9 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         state.ScenarioFile = '';
         scenarioCache = scenarioCache([]);
         state.CheckedSignals = strings(0,1);
-        state.InputChoices = strings(0,1);
         state.OutputChoices = strings(0,1);
-        state.SelectedOutputCase = '';
-        safelyRebuildCases(1); safelyRebuildCases(2);
+        state.SelectedCase = '';
+        safelyRebuildCases();
     end
 
     function setExcelInputs(files,commonFiles)
@@ -163,24 +146,25 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         catch err
             state.ExcelInputs = struct('Name',{},'Signals',{});
             state.ExcelOutputs = struct('Name',{},'Signals',{});
-            views{1}.Diagnostic.Text = ['Excel signal list: ' err.message];
+            view.Diagnostic.Text = ['Excel signal list: ' err.message];
             reportDataFailure('Read Excel signal lists',err);
         end
-        safelyRebuildCases(1);
-        safelyRebuildCases(2);
+        safelyRebuildCases();
     end
 
     function refresh(scenarioFile,names,sampleTime)
         if nargin < 3, sampleTime = NaN; end
+        state.Results = state.Results([]);
         state.ScenarioFile = char(scenarioFile);
         scenarioCache = scenarioCache([]);
         state.Names = unique(string(names(:)),'stable');
         state.SampleTime = double(sampleTime);
         state.Selected = 1;
-        state.SelectedOutputCase = '';
+        state.SelectedCase = '';
+        state.CheckedSignals = strings(0,1);
         state.OutputChoices = strings(0,1);
-        state.InputError = '';
-        safelyRebuildCases(1); safelyRebuildCases(2);
+        state.PlotDiagnostic = '';
+        safelyRebuildCases();
     end
 
     function setResults(testResults, scenarioFile, sampleTime, integration, tolerance, floatingPaths)
@@ -203,10 +187,11 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         scenarioCache = scenarioCache([]);
         if nargin >= 3, state.SampleTime = double(sampleTime); end
         state.Selected = 1;
-        state.SelectedOutputCase = '';
+        state.SelectedCase = '';
+        state.CheckedSignals = strings(0,1);
         state.OutputChoices = strings(0,1);
-        state.InputError = '';
-        safelyRebuildCases(1); safelyRebuildCases(2);
+        state.PlotDiagnostic = '';
+        safelyRebuildCases();
     end
 
     function [signals, diagnostic, comparisons] = cachedScenario(name)
@@ -237,35 +222,30 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         end
     end
 
-    function safelyRebuildCases(mode)
+    function safelyRebuildCases()
         try
-            rebuildCases(mode);
+            rebuildCases();
         catch e
-            v = views{mode};
+            v = view;
             v.Diagnostic.Text = ['Testcase list error: ' e.message];
             showMessage(v,['Could not refresh testcase list: ' e.message]);
-            reportDataFailure("Refresh testcase list (view " + string(mode) + ")",e);
+            reportDataFailure("Refresh testcase list",e);
         end
     end
 
-    function rebuildCases(mode)
+    function rebuildCases()
         % Build selection tables from explicit, same-length column vectors.
         % Avoid comparing the testcase list against an empty selection: in
         % several MATLAB releases that produces an empty array, and the
         % uitable rejects the resulting unequal table column heights.
-        v = views{mode};
-        if mode == 1
-            names = reshape(string(state.Names),[],1);
-            v.Info.Text = sprintf('%d test case(s) available',numel(names));
+        v = view;
+        names = reshape(string(state.Names),[],1);
+        if isempty(state.Results)
+            outcomes = strings(size(names));
             labels = names;
+            v.Info.Text = sprintf('%d test case(s) available',numel(names));
         else
-            if isempty(state.Results)
-                names = strings(0,1);
-                outcomes = strings(0,1);
-            else
-                names = reshape(string({state.Results.Name}),[],1);
-                outcomes = reshape(string({state.Results.Status}),[],1);
-            end
+            outcomes = reshape(string({state.Results.Status}),[],1);
             runOutcomes = outcomes;
             if state.Integration && ~isempty(state.Results)
                 outcomes = reshape(string({state.Results.OutputStatus}),[],1);
@@ -286,50 +266,16 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         end
         names = names(keep);
         labels = labels(keep);
-        if mode == 1
-            if isempty(names)
-                state.InputChoices = "";
-                v.Cases.Data = table(false(0,1),strings(0,1), ...
-                    'VariableNames',{'Selected','TestCase'});
-            else
-                selected = string(state.InputChoices);
-                if isempty(selected) || ~isscalar(selected) || ~any(strcmp(names,selected))
-                    selected = names(1);
-                    state.CheckedSignals = strings(0,1);
-                end
-                state.InputChoices = selected;
-                checked = false(numel(names),1);
-                checked(find(strcmp(names,selected),1)) = true;
-                v.Cases.Data = table(checked,names, ...
-                    'VariableNames',{'Selected','TestCase'});
-            end
-            updateSignalChoices();
-        else
-            % Output uses the same single-choice checkbox table as Input.
-            if isempty(names)
-                state.SelectedOutputCase = '';
-                state.OutputChoices = strings(0,1);
-                v.Cases.Data = table(false(0,1),strings(0,1), ...
-                    'VariableNames',{'Selected','TestCase'});
-            else
-                chosenOutput = string(state.SelectedOutputCase);
-                if ~isscalar(chosenOutput) || strlength(chosenOutput)==0 || ...
-                        ~any(strcmp(names,chosenOutput))
-                    chosenOutput = names(1);
-                    state.OutputChoices = strings(0,1);
-                end
-                state.SelectedOutputCase = char(chosenOutput);
-                checked = strcmp(names,chosenOutput);
-                v.Cases.Data = table(logical(checked(:)),reshape(labels,[],1), ...
-                    'VariableNames',{'Selected','TestCase'});
-            end
-            % The rows correspond to the FILTERED case list. Always reset
-            % old styles before adding status colors, so search results or
-            % a new run cannot leave a color on the wrong testcase.
-            styleOutputCaseRows(v.Cases,outcomes(keep));
-            updateOutputChoices();
+        state.VisibleCases = names;
+        selected = string(state.SelectedCase);
+        if isempty(names)
+            selected = "";
+        elseif ~any(names == selected)
+            selected = names(1);
         end
-        render(mode);
+        v.Cases.Data = table(names == selected,labels,'VariableNames',{'Selected','TestCase'});
+        styleOutputCaseRows(v.Cases,outcomes(keep));
+        displayCase(selected);
     end
 
     function styleOutputCaseRows(caseTable,filteredOutcomes)
@@ -354,72 +300,62 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         end
     end
 
-    function selectOutputCase(evt)
-        if evt.Indices(2)~=1, return; end
-        v = views{2};
-        rows = v.Cases.Data;
-        idx = evt.Indices(1);
-        if idx<1 || idx>height(rows), return; end
-        % Store the raw case name, not the display label containing [Failed].
-        raw = string(rows.TestCase(idx));
-        raw = regexprep(char(raw),' \[.*\]$','');
-        if ~strcmp(raw,state.SelectedOutputCase)
-            state.SelectedOutputCase = raw;
-            state.OutputChoices = strings(0,1);
-        end
+
+    function selectCase(evt)
+        if isempty(evt.Indices) || evt.Indices(2) ~= 1, return; end
+        row = evt.Indices(1);
+        if row < 1 || row > numel(state.VisibleCases), return; end
+        rows = view.Cases.Data;
         rows.Selected(:) = false;
-        rows.Selected(idx) = true;
-        v.Cases.Data = rows;
-        updateOutputChoices();
-        render(2);
+        rows.Selected(row) = true;
+        view.Cases.Data = rows;
+        displayCase(state.VisibleCases(row));
     end
 
-    function selectInputCase(evt)
-        if evt.Indices(2) ~= 1, return; end
-        v = views{1};
-        row = evt.Indices(1);
-        data = v.Cases.Data;
-        if row < 1 || row > height(data), return; end
-        % Single selection: clicking a checkbox selects that testcase only.
-        newName = string(data.TestCase(row));
-        if ~strcmp(char(newName),char(string(state.InputChoices)))
-            state.InputChoices = newName;
+    function displayCase(name)
+        if ~strcmp(name,state.SelectedCase)
             state.CheckedSignals = strings(0,1);
+            state.OutputChoices = strings(0,1);
+            view.CursorValue = 0;
         end
-        data.Selected(:) = false;
-        data.Selected(row) = true;
-        v.Cases.Data = data;
+        state.SelectedCase = char(name);
         updateSignalChoices();
-        render(1);
+        updateOutputChoices();
+        render();
     end
 
     function updateSignalChoices()
-        v = views{1};
         names = strings(0,1);
         for n = 1:numel(state.ExcelInputs)
-            if string(state.ExcelInputs(n).Name) == state.InputChoices
+            if string(state.ExcelInputs(n).Name) == string(state.SelectedCase)
                 names = string(state.ExcelInputs(n).Signals(:));
                 break
             end
         end
         state.CheckedSignals = intersect(state.CheckedSignals,names,'stable');
-        v.SignalList.Data = table(ismember(names,state.CheckedSignals),names, ...
-            'VariableNames',{'Selected','Signal'});
+        inputNames = names;
+        filterInputList(inputSearch.Value);
+    end
+
+    function filterInputList(query)
+        rows = filterOutputSignals(inputNames,zeros(size(inputNames)),state.CheckedSignals,query);
+        if ~isequal(inputList.Data,rows), inputList.Data = rows; end
+        inputList.ColumnName = {'Plot',sprintf('Input Signals (Excel)  %d / %d',height(rows),numel(inputNames))};
     end
 
     function updateOutputChoices()
-        v = views{2};
+        v = view;
         names = strings(0,1);
         for n = 1:numel(state.ExcelOutputs)
-            if strcmp(string(state.ExcelOutputs(n).Name),string(state.SelectedOutputCase))
+            if strcmp(string(state.ExcelOutputs(n).Name),string(state.SelectedCase))
                 names = reshape(string(state.ExcelOutputs(n).Signals),[],1);
                 break
             end
         end
         % If no workbook output rows are found, expose the expected
         % signals from the Signal Editor instead of a permanently empty list.
-        if isempty(names) && ~isempty(state.SelectedOutputCase)
-            [expected,~] = cachedScenario(state.SelectedOutputCase);
+        if isempty(names) && ~isempty(state.SelectedCase)
+            [expected,~] = cachedScenario(state.SelectedCase);
             for i=1:numel(expected)
                 raw = string(expected(i).Name);
                 if contains(lower(raw),'_exp')
@@ -429,7 +365,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             names = unique(names,'stable');
         end
         if isempty(names) && ~isempty(state.Results)
-            idx = find(strcmp({state.Results.Name},state.SelectedOutputCase),1);
+            idx = find(strcmp({state.Results.Name},state.SelectedCase),1);
             if ~isempty(idx)
                 names = unique(reshape(string({state.Results(idx).Signals.Name}),[],1),'stable');
             end
@@ -442,7 +378,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
 
     function filterOutputList(query)
         % Keep plots, zoom, cursor and selections independent of the visible rows.
-        list = views{2}.SignalList;
+        list = view.SignalList;
         [rows,colors] = filterOutputSignals(outputNames,outputColors,state.OutputChoices,query);
         if ~isequal(list.Data,rows), list.Data = rows; end
         removeStyle(list);
@@ -463,7 +399,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         try
             names = reshape(string(names),[],1);
             if isempty(names) || isempty(state.Results), return; end
-            caseName = string(state.SelectedOutputCase);
+            caseName = string(state.SelectedCase);
             resultIndex = find(strcmp(string({state.Results.Name}),caseName),1);
             if isempty(resultIndex), return; end
             [expected,~,comparisons] = cachedScenario(caseName);
@@ -504,7 +440,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
     end
 
     function setOutputSelection(row,checked)
-        list = views{2}.SignalList;
+        list = view.SignalList;
         rows = list.Data;
         if row < 1 || row > height(rows), return; end
         rows.Selected(row) = checked;
@@ -516,72 +452,75 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         else
             state.OutputChoices(state.OutputChoices == name) = [];
         end
-        render(2);
+        render();
     end
 
     function chooseSignal(evt)
-        if evt.Indices(2) ~= 1, return; end
-        v = views{1};
-        t = v.SignalList.Data;
-        state.CheckedSignals = string(t.Signal(logical(t.Selected)));
-        render(1);
+        if isempty(evt.Indices) || evt.Indices(2) ~= 1 || isempty(evt.NewData), return; end
+        row = evt.Indices(1);
+        if row < 1 || row > height(inputList.Data), return; end
+        name = inputList.Data.Signal(row);
+        if evt.NewData
+            state.CheckedSignals = unique([state.CheckedSignals(:);name],'stable');
+        else
+            state.CheckedSignals(state.CheckedSignals == name) = [];
+        end
+        render();
     end
 
-    function render(mode)
+    function render()
         % Never leave the viewer empty after a graphics or data error.
-        v = views{mode};
+        v = view;
         v.Diagnostic.Text = 'Loading testcase signals...';
         drawnow limitrate;
         try
-            renderSignals(mode);
+            renderSignals();
         catch issue
-            v = views{mode};
+            v = view;
             v.CurrentSignals = [];
             v.Markers = {};
             v.Readouts = {};
-            views{mode} = v;
+            view = v;
             origin = 'unknown location';
             if ~isempty(issue.stack)
                 origin = sprintf('%s (line %d)',issue.stack(1).name,issue.stack(1).line);
             end
             v.Diagnostic.Text = sprintf('Data error [%s]: %s',origin,issue.message);
-            reportDataFailure("Render signals (view " + string(mode) + ")",issue);
+            reportDataFailure("Render signals",issue);
             showMessage(v,sprintf('Data error [%s]: %s',origin,issue.message));
         end
     end
 
-    function renderSignals(mode)
-        v = views{mode};
+    function renderSignals()
+        v = view;
         delete(v.Scroll.Children);
         v.Traces = {}; v.Markers = {}; v.Readouts = {};
         v.CurrentSignals = [];
         v.Axes = {}; v.DataYLimits = zeros(0,2);
         v.FocusedAxis = 1; v.FullXLim = [0 1];
         v.Focus.Text = char(string(v.Pointer) + ' | plot 1');
-        views{mode} = v;
-        if (mode == 1 && isempty(v.Cases.Data)) || ...
-                (mode == 2 && isempty(v.Cases.Data))
-            v.Diagnostic.Text = 'No testcase selected. Run Test first.';
+        view = v;
+        if isempty(v.Cases.Data)
+            v.Diagnostic.Text = 'No testcase selected.';
             showMessage(v,'No testcase selected.');
             return
         end
-        if mode == 1
-            chosen = state.InputChoices;
-        else
-            chosen = string(state.SelectedOutputCase);
+        chosen = string(state.SelectedCase);
+        if isempty(state.CheckedSignals) && isempty(state.OutputChoices)
+            v.Diagnostic.Text = 'Select input or output signals to plot.';
+            showMessage(v,'Tick signals in either table to display waveforms.');
+            return
         end
-        if mode == 1
+        traces = cell(0,1);
+        missingModelNames = strings(0,1);
+        state.PlotDiagnostic = '';
+        if ~isempty(state.CheckedSignals)
             [signals,diagnostic] = cachedScenario(chosen);
-            state.InputError = diagnostic;
+            state.PlotDiagnostic = diagnostic;
             if ~isempty(signals)
                 signals = signals(~contains(lower(string({signals.Name})),"_exp"));
             end
             % Plot ONLY signals explicitly selected from Excel testcase rows.
-            if isempty(state.CheckedSignals)
-                v.Diagnostic.Text = 'Select input signals (checkboxes) to plot.';
-                showMessage(v,'Tick one or more Input Signals to display waveforms.');
-                return
-            end
             if ~isempty(signals)
                 match = false(numel(signals),1);
                 for k=1:numel(signals)
@@ -593,13 +532,10 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 end
                 signals=signals(match);
             end
-        else
-            idx = find(string({state.Results.Name}) == chosen,1);
-            if isempty(idx)
-                v.Diagnostic.Text = 'No Run Test result found for selected testcase.';
-                showMessage(v,'No saved result for selected testcase.');
-                return
-            end
+            traces = num2cell(signals(:));
+        end
+        idx = find(strcmp({state.Results.Name},chosen),1);
+        if ~isempty(state.OutputChoices) && ~isempty(idx)
             [expected,diagnostic,comparisons] = cachedScenario(chosen);
             if ~isempty(expected)
                 expected = expected(contains(lower(string({expected.Name})),"_exp"));
@@ -622,12 +558,12 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 end
             end
             if ~isempty(missingModelNames)
-                state.InputError = "Model output not found for: " + ...
+                state.PlotDiagnostic = "Model output not found for: " + ...
                     strjoin(missingModelNames,', ') + ...
                     ". Logged names: " + strjoin(actualSignalNames,', ') + ...
                     ". " + outputDiagnostic;
             else
-                state.InputError = outputDiagnostic;
+                state.PlotDiagnostic = outputDiagnostic;
             end
             if isempty(signals) && ~isempty(state.Results(idx).Signals)
                 actual = state.Results(idx).Signals;
@@ -639,12 +575,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 end
             end
             if strlength(string(diagnostic))>0
-                state.InputError = string(state.InputError) + " | Scenario: " + string(diagnostic);
-            end
-            if isempty(state.OutputChoices)
-                v.Diagnostic.Text = 'Tick one or more Output Signals to plot.';
-                showMessage(v,'Select Output Signals (checkboxes) to display waveforms.');
-                return
+                state.PlotDiagnostic = string(state.PlotDiagnostic) + " | Scenario: " + string(diagnostic);
             end
             if ~isempty(signals)
                 keepOutput = false(numel(signals),1);
@@ -657,39 +588,34 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 end
                 signals = signals(keepOutput);
             end
+            traces = [traces;num2cell(signals(:))];
+        elseif ~isempty(state.OutputChoices)
+            state.PlotDiagnostic = 'No Run Test result for this testcase.';
         end
-        q = "";
-        if mode == 1, q = lower(strtrim(string(v.SignalSearch.Value))); end
-        if strlength(q)>0 && ~isempty(signals)
-            signals = signals(contains(lower(string({signals.Name})),q));
-        end
-        if isempty(signals)
-            if mode==1
-                msg = 'No input signals for this testcase. ' + string(state.InputError);
-            else
-                msg = 'No output signals. Check Test Manager output logging and *_Exp bus. ' + string(state.InputError);
-            end
-            if strlength(q)>0, msg = msg + ' Filter: ' + q; end
+        if isempty(traces)
+            msg = "No selected waveform available. " + string(state.PlotDiagnostic);
             v.Diagnostic.Text = char(msg);
             showMessage(v,char(msg));
             return
         end
         % Layout must explicitly contain one row per plot. Assigning a
         % child to row k in a 1-row grid can fail on some MATLAB releases.
-        n = numel(signals);
+        n = numel(traces);
         v.Scroll.RowHeight = repmat({200},1,n);
         v.Scroll.ColumnWidth = {'1x'};
         v.Scroll.RowSpacing = 7;
         plotted = 0;
         failures = strings(0,1);
-        goodSignals = signals([]);
+        goodSignals = cell(0,1);
         endTime = 0;
         for k=1:n
             plotStep = 'initializing panel';
             p = [];
             try
-                s = signals(k);
-                p = uipanel(v.Scroll,'Title',char(string(s.Name)),'FontWeight','bold');
+                s = traces{k};
+                prefix = "Output | ";
+                if isfield(s,'Time'), prefix = "Input | "; end
+                p = uipanel(v.Scroll,'Title',char(prefix + string(s.Name)),'FontWeight','bold');
                 p.Layout.Row = plotted + 1;
                 p.Layout.Column = 1;
                 plotStep = 'creating axes';
@@ -707,16 +633,16 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 % Built-in axes pan/zoom can consume mouse gestures before
                 % our drag-to-zoom callbacks, particularly on Output plots.
                 disableDefaultInteractivity(ax);
-                ax.ButtonDownFcn = @(~,evt) clickAxis(mode,evt,ax);
+                ax.ButtonDownFcn = @(~,evt) clickAxis(evt,ax);
                 plotStep = 'plotting waveform';
                 % Draw waveform data first. Optional comparison highlights or
                 % cursor labels must NEVER prevent the actual output plot.
                 dataY = zeros(0,1);
-                if mode == 1
+                if isfield(s,'Time')
                     [x,y] = scalarWaveform(s.Time,s.Data);
                     s.Time = x; s.Data = y;
                     trace = stairs(ax,x,y,'Color',[0.1 0.37 0.9],'LineWidth',1.5);
-                    trace.ButtonDownFcn = @(~,~) clickAxis(mode,[],ax);
+                    trace.ButtonDownFcn = @(~,~) clickAxis([],ax);
                     dataY = [dataY; double(y(:))];
                     endTime = max(endTime,max(x));
                 else
@@ -725,7 +651,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                         [x,y] = scalarWaveform(s.ModelTime,s.ModelData);
                         s.ModelTime = x; s.ModelData = y;
                         trace = stairs(ax,x,y,'Color',[0.88 0.18 0.17],'LineWidth',1.5);
-                        trace.ButtonDownFcn = @(~,~) clickAxis(mode,[],ax);
+                        trace.ButtonDownFcn = @(~,~) clickAxis([],ax);
                         dataY = [dataY; double(y(:))];
                         endTime = max(endTime,max(x));
                         hasModel = true;
@@ -734,7 +660,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                         [x,y] = scalarWaveform(s.ExpectTime,s.ExpectData);
                         s.ExpectTime = x; s.ExpectData = y;
                         trace = stairs(ax,x,y,'Color',[0.57 0.25 0.75],'LineWidth',1.5);
-                        trace.ButtonDownFcn = @(~,~) clickAxis(mode,[],ax);
+                        trace.ButtonDownFcn = @(~,~) clickAxis([],ax);
                         dataY = [dataY; double(y(:))];
                         endTime = max(endTime,max(x));
                         hasExpect = true;
@@ -746,7 +672,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                     % A failed comparison overlay is nonfatal; keep both traces.
                     if hasModel && hasExpect
                         try
-                            drawMatching(ax,s,@(~,~) clickAxis(mode,[],ax));
+                            drawMatching(ax,s,@(~,~) clickAxis([],ax));
                         catch overlayError
                             reportDataFailure("Comparison overlay for " + string(s.Name),overlayError);
                         end
@@ -755,7 +681,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 plotStep = 'creating cursor';
                 fullY = paddedSignalY(dataY);
                 ylim(ax,fullY);
-                if mode == 2 && s.Integration && ~isempty(s.Window)
+                if ~isfield(s,'Time') && s.Integration && ~isempty(s.Window)
                     try
                         shadeVerification(ax,s,fullY);
                     catch shadeError
@@ -771,7 +697,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 readout = {[],[]};
                 try
                     plotStep = 'creating value labels';
-                    if mode == 1
+                    if isfield(s,'Time')
                         readout{1} = cursorValueLabel(ax,[0.10 0.37 0.90],'bottom');
                     else
                         % Same in-axes cursor readouts as Input: Model red,
@@ -787,7 +713,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 v.DataYLimits(end+1,:) = fullY;
                 v.Markers{end+1} = marker;
                 v.Readouts{end+1} = readout;
-                goodSignals(end+1,1) = s; %#ok<AGROW>
+                goodSignals{end+1,1} = s; %#ok<AGROW>
                 plotted = plotted + 1;
             catch plotError
                 if exist('s','var') && isfield(s,'Name')
@@ -809,7 +735,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             end
         end
         v.CurrentSignals = goodSignals;
-        views{mode} = v;
+        view = v;
         if plotted==0
             msg = 'Signals were decoded but none could be plotted.';
             if ~isempty(failures), msg = msg + ' ' + strjoin(failures,' | '); end
@@ -836,7 +762,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         v.FullXLim = [plotStart plotEnd];
         v.FocusedAxis = 1;
         v.Focus.Text = sprintf('%s | plot 1/%d',char(v.Pointer),plotted);
-        views{mode} = v;
+        view = v;
         for axidx=1:numel(v.Markers)
             marker = v.Markers{axidx};
             if ~isempty(marker) && isvalid(marker)
@@ -847,9 +773,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             end
         end
         v.Cursor.Limits = [plotStart plotEnd];
-        v.CursorValue = plotStart;
-        v.Cursor.Value = plotStart;
-        v.CursorTime.Value = plotStart;
+
         if ~isempty(failures)
             v.Diagnostic.Text = sprintf('%d/%d signal(s) displayed. Plot errors: %s', ...
                 plotted,n,char(strjoin(failures,' | ')));
@@ -857,12 +781,13 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             v.Diagnostic.Text = sprintf('%d signal(s) displayed for %s.', ...
                 plotted,char(chosen));
         end
-        if mode==2 && strlength(string(state.InputError))>0 && ...
-                ~isempty(missingModelNames)
-            v.Diagnostic.Text = char("Model signal missing (not a valid comparison). " + string(state.InputError));
+        if ~isempty(missingModelNames)
+            v.Diagnostic.Text = char("Model signal missing (not a valid comparison). " + string(state.PlotDiagnostic));
+        elseif strlength(string(state.PlotDiagnostic)) > 0
+            v.Diagnostic.Text = char(string(v.Diagnostic.Text) + " | " + string(state.PlotDiagnostic));
         end
         try
-            changeCursor(mode,plotStart);
+            changeCursor(v.CursorValue);
         catch cursorError
             v.Diagnostic.Text = [v.Diagnostic.Text ' | Cursor: ' cursorError.message];
             reportDataFailure('Update plot cursor',cursorError);
@@ -877,53 +802,53 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             'VerticalAlignment','top');
     end
 
-    function clickAxis(mode,evt,ax)
+    function clickAxis(evt,ax)
         try
-            selectAxis(mode,ax);
-            v = views{mode};
+            selectAxis(ax);
+            v = view;
             if strcmp(v.Pointer,'Cursor')
                 if ~isempty(evt) && isprop(evt,'IntersectionPoint')
                     point = evt.IntersectionPoint;
                 else
                     point = ax.CurrentPoint(1,:);
                 end
-                changeCursor(mode,point(1));
+                changeCursor(point(1));
             else
-                startZoomDrag(mode,ax);
+                startZoomDrag(ax);
             end
         catch issue
             reportDataFailure('Handle plot click',issue);
         end
     end
 
-    function selectAxis(mode,ax)
-        v = views{mode};
+    function selectAxis(ax)
+        v = view;
         for index = 1:numel(v.Axes)
             if isgraphics(v.Axes{index}) && isequal(v.Axes{index},ax)
                 v.FocusedAxis = index;
                 v.Focus.Text = sprintf('%s | plot %d/%d',char(v.Pointer), ...
                     index,numel(v.Axes));
-                views{mode} = v;
+                view = v;
                 return
             end
         end
     end
 
-    function changePointerMode(mode,pointer)
+    function changePointerMode(pointer)
         if dragState.Active, endZoomDrag(false); end
-        v = views{mode};
+        v = view;
         v.Pointer = char(pointer);
         v.Focus.Text = sprintf('%s | plot %d/%d',char(pointer), ...
             v.FocusedAxis,max(1,numel(v.Axes)));
-        views{mode} = v;
+        view = v;
     end
 
-    function startZoomDrag(mode,ax)
+    function startZoomDrag(ax)
         if dragState.Active, endZoomDrag(false); end
         if ~isgraphics(ax), return; end
         point = ax.CurrentPoint(1,1:2);
         if any(~isfinite(point)), return; end
-        pointer = views{mode}.Pointer;
+        pointer = view.Pointer;
         if strcmp(pointer,'Cursor'), return; end
         % Clamp to the currently visible plot. The preview is a patch with
         % mouse hit-testing disabled so it cannot steal the drag events.
@@ -934,7 +859,6 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             'EdgeColor',[0.14 0.33 0.78],'LineWidth',1.1, ...
             'HitTest','off','PickableParts','none');
         dragState.Active = true;
-        dragState.Mode = mode;
         dragState.Axis = ax;
         dragState.Start = point;
         dragState.Rectangle = rect;
@@ -953,7 +877,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         a = dragState.Start;
         x = sort([a(1),point(1)]);
         y = sort([a(2),point(2)]);
-        pointer = views{dragState.Mode}.Pointer;
+        pointer = view.Pointer;
         if strcmp(pointer,'Zoom Time'), y = ylim(ax); end
         if strcmp(pointer,'Zoom Y'), x = xlim(ax); end
         if isgraphics(dragState.Rectangle)
@@ -968,7 +892,6 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         viewerFigure.WindowButtonMotionFcn = dragState.MotionCallback;
         viewerFigure.WindowButtonUpFcn = dragState.UpCallback;
         ax = dragState.Axis;
-        mode = dragState.Mode;
         startPoint = dragState.Start;
         rect = dragState.Rectangle;
         dragState.Active = false;
@@ -976,7 +899,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         if ~apply || ~isgraphics(ax), return; end
         point = clipPointToAxes(ax,ax.CurrentPoint(1,1:2));
         if any(~isfinite(point)), return; end
-        pointer = views{mode}.Pointer;
+        pointer = view.Pointer;
         dx = abs(point(1)-startPoint(1));
         dy = abs(point(2)-startPoint(2));
         % Ignore clicks/no-movement and avoid axis limits collapsing to zero.
@@ -988,20 +911,20 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             return
         end
         if zoomX
-            setSharedX(mode,sort([startPoint(1),point(1)]));
+            setSharedX(sort([startPoint(1),point(1)]));
         end
         if zoomY
             ylim(ax,sort([startPoint(2),point(2)]));
         end
-        refreshZoomCursors(mode);
+        refreshZoomCursors();
     end
 
-    function fitView(mode,dimension)
+    function fitView(dimension)
         if dragState.Active, endZoomDrag(false); end
-        v = views{mode};
+        v = view;
         if isempty(v.Axes), return; end
         if strcmp(dimension,'all') || strcmp(dimension,'x')
-            setSharedX(mode,v.FullXLim);
+            setSharedX(v.FullXLim);
         end
         if strcmp(dimension,'all')
             for index = 1:numel(v.Axes)
@@ -1015,7 +938,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 ylim(v.Axes{index},v.DataYLimits(index,:));
             end
         end
-        refreshZoomCursors(mode);
+        refreshZoomCursors();
     end
 
     function handleZoomKey(src,evt)
@@ -1025,15 +948,18 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             modifiers = string(evt.Modifier);
             ctrlAlt = any(strcmpi(modifiers,'control')) && ...
                 any(strcmpi(modifiers,'alt'));
-            mode = 1;
-            if isequal(tabs.SelectedTab,outTab), mode = 2; end
-            if isprop(src,'CurrentObject') && isequal(src.CurrentObject,views{2}.SignalSearch), return; end
+            if ~isequal(parent.Parent.SelectedTab,parent)
+                if isa(priorKeyHandler,'function_handle'), priorKeyHandler(src,evt); end
+                return
+            end
+            if isprop(src,'CurrentObject') && (isequal(src.CurrentObject,signalSearch) || ...
+                    isequal(src.CurrentObject,inputSearch) || isequal(src.CurrentObject,search)), return; end
             if strcmp(key,'space') && isempty(modifiers)
-                fitView(mode,'all'); return
+                fitView('all'); return
             elseif ctrlAlt && strcmp(key,'t')
-                fitView(mode,'x'); return
+                fitView('x'); return
             elseif ctrlAlt && strcmp(key,'y')
-                fitView(mode,'y'); return
+                fitView('y'); return
             elseif strcmp(key,'escape') && dragState.Active
                 endZoomDrag(false); return
             end
@@ -1046,8 +972,8 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         end
     end
 
-    function changeZoom(mode,kind)
-        v = views{mode};
+    function changeZoom(kind)
+        v = view;
         if isempty(v.Axes), return; end
         selected = min(max(1,v.FocusedAxis),numel(v.Axes));
         if ~isgraphics(v.Axes{selected}), return; end
@@ -1058,7 +984,7 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             centered = v.CursorValue;
             newX = scaleXWithin(limits,v.FullXLim,centered,factor, ...
                 validSampleTime(state.SampleTime));
-            setSharedX(mode,newX);
+            setSharedX(newX);
         end
         if strcmp(kind,'in') || strcmp(kind,'out') || strcmp(kind,'y')
             ax = v.Axes{selected};
@@ -1070,11 +996,11 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
                 max(abs(centerY),1)*1e-12);
             ylim(ax,[centerY-halfSpan centerY+halfSpan]);
         end
-        refreshZoomCursors(mode);
+        refreshZoomCursors();
     end
 
-    function setSharedX(mode,limits)
-        v = views{mode};
+    function setSharedX(limits)
+        v = view;
         for index = 1:numel(v.Axes)
             if isgraphics(v.Axes{index})
                 xlim(v.Axes{index},limits);
@@ -1082,30 +1008,30 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
         end
     end
 
-    function refreshZoomCursors(mode)
+    function refreshZoomCursors()
         % Resizing axes must also resize the visible cursor line and its
         % readouts. Do not change the global cursor slider's time range.
-        v = views{mode};
+        v = view;
         for index = 1:numel(v.Markers)
             if isgraphics(v.Markers{index}) && isgraphics(v.Axes{index})
                 v.Markers{index}.YData = ylim(v.Axes{index});
             end
         end
-        changeCursor(mode,v.CursorValue);
+        changeCursor(v.CursorValue);
     end
 
-    function sliderChanging(mode,evt)
+    function sliderChanging(evt)
         % MathWorks: Slider.Value is NOT updated during ValueChangingFcn.
         % Never assign Slider.Value here, or the thumb can jump to its old
         % position (typically the start of the testcase, t=0).
         try
-            changeCursor(mode,evt.Value,false);
+            changeCursor(evt.Value,false);
         catch failure
             reportDataFailure('Move plot cursor',failure);
         end
     end
 
-    function sliderChanged(mode,src,evt)
+    function sliderChanged(src,evt)
         % Commit only on mouse release. The event's Value reflects the
         % user's final thumb position even if src.Value was temporarily stale.
         t = double(src.Value);
@@ -1117,24 +1043,24 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             reportDataFailure('Read cursor slider value',failure);
         end
         try
-            changeCursor(mode,t,true);
+            changeCursor(t,true);
         catch failure
             reportDataFailure('Set plot cursor',failure);
         end
     end
 
-    function changeCursor(mode,t,commitSlider)
+    function changeCursor(t,commitSlider)
         % Snap the indicator/readouts to the same fundamental sample grid.
         % Intermediate slider events only move the plot indicator and text;
         % they must not write back to the slider being dragged.
-        if nargin < 3, commitSlider = true; end
-        v = views{mode};
+        if nargin < 2, commitSlider = true; end
+        v = view;
         if ~isscalar(t) || ~isnumeric(t) || ~isfinite(t), return; end
         t = min(max(double(t),v.Cursor.Limits(1)),v.Cursor.Limits(2));
         t = alignTimeToSample(t,v.Cursor.Limits,state.SampleTime);
         t = min(max(t,v.Cursor.Limits(1)),v.Cursor.Limits(2));
         v.CursorValue = t;
-        views{mode} = v;
+        view = v;
         if commitSlider
             v.Cursor.Value = t;
         end
@@ -1144,9 +1070,9 @@ dragState = struct('Active',false,'Mode',0,'Axis',[], ...
             if ~isvalid(v.Markers{k}), continue; end
             marker = v.Markers{k};
             marker.XData = [t t];
-            s = v.CurrentSignals(k);
+            s = v.CurrentSignals{k};
             tags = v.Readouts{k};
-            if mode == 1
+            if isfield(s,'Time')
                 value = sampleAt(s.Time,s.Data,t);
                 moveValueTag(tags{1},t,value,'%.9g');
             else
@@ -1203,7 +1129,7 @@ end
 end
 
 function t = alignTimeToSample(t,limits,sampleTime)
-% Snap to the SAME fundamental discrete sample grid for both tabs.
+% Snap to the SAME fundamental discrete sample grid for all plots.
 step = validSampleTime(sampleTime);
 if step <= 0, return; end
 base = double(limits(1));

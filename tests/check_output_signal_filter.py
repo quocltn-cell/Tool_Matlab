@@ -11,5 +11,5 @@ assert 'colors = colors(keep)' in helper and 'ismember(visible,selected)' in hel
 assert 'name = rows.Signal(row)' in viewer
 assert 'unique([state.OutputChoices(:);name]' in viewer
 assert 'state.OutputChoices(state.OutputChoices == name) = []' in viewer
-assert 'if mode == 1, q = lower(strtrim(string(v.SignalSearch.Value)))' in viewer
+assert 'filterInputList(evt.Value)' in viewer and 'filterOutputSignals(inputNames' in viewer
 print('PASS: output list search keeps selected traces and cached colors')

@@ -1,4 +1,8 @@
-# Simulink Testing v1.19.2
+# Simulink Testing v1.20.0
+
+## Data
+
+Select one testcase after Run Test. Search the Input and Output tables independently and tick signals in either table. Filtering preserves checked plots. Input plots appear above Output plots, with one time cursor and synchronized horizontal zoom. Changing testcase clears both selections.
 
 ## Imported Test Cases
 
@@ -7,6 +11,10 @@ Run Test groups imported cases by Excel workbook and worksheet. Keep runCaseTree
 Right-click a testcase or use its ⋯ button to run just that row, update its existing MAT scenario from the source worksheet, or open the harness with that scenario active. A single run leaves the batch selection intact. The badges show each iteration’s most recent overall result in the current project session. Report and Data results correspond to the latest run.
 
 Updating a single case clears its badge and invalidates the previous run report and plots. It preserves other MAT scenarios and the merged workbook. Use Load Testcase to Harness for interface changes. As with Reload Testcase, a compiled Signal Editor may need to exit Fast Restart to pick up changes.
+
+## v1.20.0 — Show inputs and outputs together in Data with a shared testcase, cursor and zoom
+
+- Release type: **MINOR**.
 
 ## v1.19.2 — Use scalable rounded-square SVG add and remove icons for Test Case and Test Common workbooks.
 
@@ -30,7 +38,7 @@ Choose **Run Test → Test Settings → Integration verify**. Build Test creates
 | Checkpoint only | One sample at each Type O timestamp for that signal. |
 | Whole time group | From a Type O row up to but excluding the next positive Excel time change, including changes on input-only and time-only rows. |
 
-Excel times are cumulative delays in milliseconds. A final Type O row checks the last sample. In Data → Output a pale green band marks each active verification interval for the selected signal. The band indicates timing regardless of the verdict.
+Excel times are cumulative delays in milliseconds. A final Type O row checks the last sample. In the Data output plots a pale green band marks each active verification interval for the selected signal. The band indicates timing regardless of the verdict.
 
 For an existing project, run **Load Testcase to Harness** once to update the assessment and event tracks, then **Build Test** to replace the old two-case file. Reload Testcase alone updates MAT data and cannot install the new assessment.
 
