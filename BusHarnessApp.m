@@ -11,6 +11,10 @@ paper = [0.96 0.97 0.99];
 muted = [0.30 0.36 0.45];
 lastInfo = [];
 busy = false;
+restartTimer = [];
+restartFile = '';
+restartState = false;
+restartError = '';
 runMonitorTimer = [];
 runMonitorStarted = [];
 runMonitorHarness = '';
@@ -78,7 +82,7 @@ logSplit.Layout.Row = 3;
 logSplit.Layout.Column = [1 3];
 settings = uifigure('Name','Settings','Visible','off','Position',[95 45 935 655], ...
     'Color',paper,'CloseRequestFcn',@hideSettings);
-app.DeleteFcn = @(~,~) delete(settings);
+app.DeleteFcn = @deleteWorkspace;
 workspace = uigridlayout(settings,[4 1],'RowHeight',{34,248,'1x',36},'BackgroundColor',paper);
 projectGrid = uigridlayout(workspace,[1 5],'ColumnWidth',{'1x',112,112,112,112},'Padding',[0 0 0 0]);
 projectLabel = uilabel(projectGrid, 'Text', 'No project open', 'FontColor', muted);
@@ -241,9 +245,21 @@ updateProjectView();
 renderRunLog();
 setBusy(false);
 clearSignalView();
+restartTimer = timer('ExecutionMode','fixedSpacing','Period',0.5,'BusyMode','drop', ...
+    'TimerFcn',@(~,~) observeFastRestart(false));
+start(restartTimer);
+
+    function deleteWorkspace(~,~)
+        if ~isempty(restartTimer) && isvalid(restartTimer)
+            stop(restartTimer);
+            delete(restartTimer);
+        end
+        if isvalid(settings), delete(settings); end
+    end
 
     function showSettings(~,~)
         if busy, return; end
+        observeFastRestart(false);
         if pinSupported, app.WindowStyle = 'normal'; end
         settings.Visible = 'on';
         figure(settings);
@@ -516,6 +532,8 @@ clearSignalView();
     end
 
     function showProject(root, data, file)
+        restartFile = '';
+        restartError = '';
         projectRoot = root;
         projectFile = file;
         project = data;
@@ -596,6 +614,7 @@ clearSignalView();
         if isempty(projectRoot)
             return
         end
+        observeFastRestart(false);
         data = project;
         try
             data.TestSettings = struct('FastRestart',logical(fastRestart.Value),'Mode',simulationMode.Value, ...
@@ -2312,6 +2331,38 @@ clearSignalView();
         end
     end
 
+    function observeFastRestart(baselineOnly)
+        % Observe only the current harness. Never load a model or write to
+        % Test Manager from the timer. Run Test applies the checkbox value.
+        if busy || ~isgraphics(app) || ~isvalid(fastRestart), return; end
+        try
+            file = char(savedHarnessFile());
+            [~,name] = fileparts(file);
+            if isempty(file) || ~bdIsLoaded(name) || ~strcmpi(get_param(name,'FileName'),file)
+                restartFile = '';
+                return
+            end
+            enabled = strcmpi(get_param(name,'FastRestart'),'on');
+            % A newly loaded model normally starts off. Preserve a saved
+            % preference until the user changes the live model setting.
+            changed = enabled;
+            if strcmpi(restartFile,file)
+                changed = enabled ~= restartState;
+            end
+            if ~baselineOnly && changed && fastRestart.Value ~= enabled
+                fastRestart.Value = enabled;
+            end
+            restartState = enabled;
+            restartFile = file;
+            restartError = '';
+        catch failure
+            if ~strcmp(restartError,failure.message)
+                restartError = failure.message;
+                appendTestLog(buildFailureLines(failure,'Read harness Fast Restart'));
+            end
+        end
+    end
+
     function onFastRestartChanged(~, ~)
         % Sync both the loaded harness model and Test Manager immediately.
         % If a harness/test file has not been built yet, Run Test will apply
@@ -2328,6 +2379,7 @@ clearSignalView();
         modelName = '';
         try
             [modelName, previous] = setHarnessFastRestart(harnessFile, requested);
+            observeFastRestart(true);
             applyFastRestartToTestManager(requested, modelName);
         catch err
             % If the Test Manager setting fails, restore the harness and
@@ -2341,6 +2393,7 @@ clearSignalView();
             end
             appendTestLog(buildFailureLines(err, 'Cannot synchronize Fast Restart'));
             fastRestart.Value = previous;
+            observeFastRestart(true);
             uialert(app, sprintf('Cannot synchronize Fast Restart: %s', err.message), ...
                 'Fast Restart');
         end
@@ -2491,8 +2544,13 @@ clearSignalView();
         if ~value && progressActive
             finishProgress(false,'Stopped before completion');
         end
+        if value, observeFastRestart(false); end
         if value && strcmp(settings.Visible,'on'), hideSettings([],[]); end
+        wasBusy = busy;
         busy = value;
+        % A rebuild can intentionally turn off Fast Restart. Record that
+        % state without changing the preference for the next run.
+        if wasBusy && ~value, observeFastRestart(true); end
         cancelRequested = false;
         enabled = matlab.lang.OnOffSwitchState(~value);
         modelField.Enable = enabled;
@@ -2605,6 +2663,7 @@ clearSignalView();
                     'Signal Editor did not activate "%s".',char(scenario));
             end
             open_system(char(harness));
+            observeFastRestart(false);
             open_system(editor);
             appendTestLog("Debug harness opened: " + string(testcaseName) + ...
                 " | Signal Editor scenario: " + scenario);
@@ -2626,6 +2685,7 @@ clearSignalView();
                 file = fullfile(folder, name);
             end
             open_system(file);
+            observeFastRestart(false);
         catch failure
             appendLog(buildFailureLines(failure, 'Could Not Open Harness'));
             uialert(app, failure.message, 'Could Not Open Harness');

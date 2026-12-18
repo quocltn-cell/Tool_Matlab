@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [2.3.0] - 2026-12-18
+
+### Added
+- Mirror Fast Restart changes from the open harness in Test Settings
+
 ## [2.2.3] - 2026-12-18
 
 ### Fixed

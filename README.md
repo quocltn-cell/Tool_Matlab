@@ -1,6 +1,8 @@
-# Simulink Testing v2.2.3
+# Simulink Testing v2.3.0
 
 ## Workspace
+
+While the tool is idle, switching Fast Restart on or off in the current harness updates the Settings checkbox within the next polling cycle (normally 0.5 seconds). Run Test applies this value to Test Manager. Save Project stores it. Temporary changes made by Build Harness leave the run preference intact.
 
 Open **…** to create, open, save or close a project. Select the Simulink model and workbooks. **Build Harness** imports all validated cases from those workbooks. The checkboxes in Test Explorer only determine which cases to run. Settings take effect immediately. Save stores simulation mode, tolerance, verification mode, Fast Restart and coverage options in the project. Existing projects without these options use the defaults.
 
@@ -9,6 +11,10 @@ Use **Build Harness** and **Build Test** to prepare a new project. **Update Test
 Right-click a testcase or open its ⋯ menu and choose **View Signals** to reveal Input and Output. Clicking names only highlights rows. **View Report** leaves the current plots unchanged. After a new run, use **View Signals** to inspect the results. Checkboxes control **Run Selected** independently. A workbook or sheet checkbox selects or clears all imported cases in that group, even when collapsed or filtered. A dash indicates a partial selection. Click the first testcase name, Shift-click the last, then tick or untick one checkbox in the highlighted range. Only visible cases in the range change. Shift-clicking a second checkbox also works. Right-click a case to view signals, view its latest run summary, run or update the case, open its harness, run or update the sheet, or update its workbook. Sheet and workbook commands include all imported cases in that group, including hidden rows. Updates validate the selected scenarios before one MAT update. **Generate Report** exports the latest Test Manager run.
 
 Select Input and Output signals in the lower left. Stacked plots share a vertical cursor, horizontal zoom and one time ruler fixed below the scrolling rows. Hover over a short name to see its full signal path. The red **×** at the lower left of each row deselects that signal and **Clear View** clears both plot selections. **Hide Explorer** expands the plots. The viewer shows the latest batch. Tree badges retain the last known verdict per case until invalidated.
+
+## v2.3.0 — Mirror Fast Restart changes from the open harness in Test Settings
+
+- Release type: **MINOR**.
 
 ## v2.2.3 — Disable idle Fast Restart before Build Harness and keep the saved Run Test preference
 

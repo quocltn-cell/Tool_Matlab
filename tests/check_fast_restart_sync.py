@@ -22,3 +22,17 @@ off = guard.index("set_param(name,'FastRestart','off')")
 assert guard.index("fileparts(file)") < guard.index("{'stopped','initialized','compiled'}") < off
 assert off < guard.rindex("get_param(name,'SimulationStatus')") < guard.index("BusHarness:UnsavedHarness")
 assert "SimulationCommand" not in guard and "fastRestart.Value =" not in build + guard
+
+watch = s.split('function observeFastRestart(baselineOnly)',1)[1].split('function onFastRestartChanged',1)[0]
+assert "if busy ||" in watch
+assert "get_param(name,'FileName'),file" in watch
+assert watch.index('~bdIsLoaded(name)') < watch.index("get_param(name,'FastRestart')")
+assert "changed = enabled ~= restartState;" in watch
+assert "if ~baselineOnly && changed" in watch and "fastRestart.Value = enabled;" in watch
+for command in ('load_system(', 'set_param(', 'setProperty(', 'saveSelection('):
+    assert command not in watch
+transition = s.split("function setBusy(value)",1)[1].split("function file = savedHarnessFile()",1)[0]
+assert transition.index('observeFastRestart(false)') < transition.index('busy = value;') < transition.index('observeFastRestart(true)')
+assert "observeFastRestart(false);" in s.split('function showSettings',1)[1].split('function hideSettings',1)[0]
+assert "observeFastRestart(false);" in s.split('function [ok, saveFailure] = saveSelection',1)[1].split('data.TestSettings =',1)[0]
+assert "app.DeleteFcn = @deleteWorkspace;" in s and "delete(restartTimer);" in s
