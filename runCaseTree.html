@@ -11,7 +11,8 @@ main{overflow:auto;flex:auto;padding:5px 6px 16px;user-select:none}
 button{font:inherit;color:inherit;border:0;background:transparent;cursor:pointer;text-align:left}
 button:focus-visible,input:focus-visible{outline:2px solid #2067ac;outline-offset:-2px}
 .branch,.leaf{display:flex;align-items:center;gap:8px;width:100%;min-height:33px;padding:4px 6px;border-radius:4px}
-.branch{font-weight:600}
+.branchRow{display:flex;align-items:center;gap:3px;padding-left:5px}
+.branch{font-weight:600;min-width:0;flex:1}
 .branch:hover,.leaf:hover{background-color:#ebf3fd}
 .branch:before{content:"";border:5px solid transparent;border-top:6px solid #354352;transform:translateY(3px)}
 .branch[aria-expanded=false]:before{transform:rotate(-90deg) translateY(2px)}
@@ -88,8 +89,33 @@ function setup(component){
  document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))close()});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
  window.addEventListener('blur',close); main.onscroll=close;
+ const groups=new Map(),leafBoxes=new Map();
+ function syncGroups(){
+   for(const {box,members} of groups.values()){
+     if(!box)continue;
+     const count=members.reduce((n,r)=>n+Number(r.checked),0);
+     box.checked=count===members.length;
+     box.indeterminate=count>0 && count<members.length;
+   }
+ }
  function branch(parent,key,title,kind,filter,row){
-   const b=element(parent,'button','branch');b.title=title;
+   const line=element(parent,'div','branchRow');
+   const group=groups.get(key);
+   const box=group.box=element(line,'input',kind+'Check');
+   box.type='checkbox';box.disabled=state.busy;
+   box.title='Select all imported cases in '+title+' (including filtered cases)';
+   box.setAttribute('aria-label',box.title);
+   box.onchange=()=>{
+     if(state.busy)return;
+     for(const member of group.members){
+       member.checked=box.checked;
+       const leaf=leafBoxes.get(member);
+       if(leaf)leaf.checked=box.checked;
+     }
+     syncGroups();
+     send('select',row);
+   };
+   const b=element(line,'button','branch');b.title=title;
    element(b,'span',kind,kind==='book'?'X':'');
    element(b,'span','caption',kind==='book'?title.split(/[\\/]/).pop():title);
    b.oncontextmenu=e=>{e.preventDefault();show(row,e.clientX,e.clientY,kind)};
@@ -102,6 +128,14 @@ function setup(component){
  function draw(){
    close();const scroll=main.scrollTop;main.textContent='';
    const q=search.value.trim().toLowerCase(),files=new Map(),sheets=new Map();
+   // Membership always spans the full catalog, independent of search and expansion.
+   groups.clear();leafBoxes.clear();
+   for(const row of state.rows){
+     for(const key of [row.file,JSON.stringify([row.file,row.sheet])]){
+       if(!groups.has(key))groups.set(key,{members:[]});
+       groups.get(key).members.push(row);
+     }
+   }
    for(const row of state.rows){
      if(!row.name.toLowerCase().includes(q))continue;
      if(!files.has(row.file))files.set(row.file,branch(main,row.file,row.file,'book',!!q,row));
@@ -110,8 +144,8 @@ function setup(component){
      const item=element(sheets.get(key),'div','leaf '+row.status);
      row.node=item;item.dataset.active=String(state.active===row.name);
      const label=element(item,'div','');label.title=row.name;
-     const box=element(label,'input','');box.type='checkbox';box.checked=row.checked;box.disabled=state.busy;
-     box.onchange=()=>{row.checked=box.checked;send('select',row)};
+     const box=element(label,'input','caseCheck');leafBoxes.set(row,box);box.type='checkbox';box.checked=row.checked;box.disabled=state.busy;
+     box.onchange=()=>{row.checked=box.checked;syncGroups();send('select',row)};
      box.setAttribute('aria-label','Select '+row.name);
      const name=element(label,'button','caption',row.name);
      name.disabled=state.busy;name.onclick=()=>send('view',row);
@@ -122,6 +156,7 @@ function setup(component){
      item.oncontextmenu=e=>{e.preventDefault();show(row,e.clientX,e.clientY)};
    }
    if(!files.size)element(main,'p','',q?'No matching test cases.':'Use Settings (…) to select files and build a harness.');
+   syncGroups();
    main.scrollTop=scroll;
  }
  function receive(){

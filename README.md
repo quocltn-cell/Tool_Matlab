@@ -1,4 +1,4 @@
-# Simulink Testing v1.21.0
+# Simulink Testing v1.22.0
 
 ## Workspace
 
@@ -6,9 +6,13 @@ Open **…** to create, open, save or close a project. Select the Simulink model
 
 Use **Build Harness** and **Build Test** to prepare a new project. **Update Testcases** refreshes existing MAT scenarios. Use **Load Testcase to Harness** for structural changes. **Show Execution Log** reveals the build and run logs.
 
-Click a testcase name to inspect its signals. Checkboxes control **Run Selected** independently. Right-click a case to view signals, view its latest run summary, run or update the case, open its harness, run or update the sheet, or update its workbook. Sheet and workbook commands include all imported cases in that group, including hidden rows. Updates validate the selected scenarios before one MAT update. **Generate Report** exports the latest Test Manager run.
+Click a testcase name to inspect its signals. Checkboxes control **Run Selected** independently. A workbook or sheet checkbox selects or clears all imported cases in that group, even when collapsed or filtered. A dash indicates a partial selection. Right-click a case to view signals, view its latest run summary, run or update the case, open its harness, run or update the sheet, or update its workbook. Sheet and workbook commands include all imported cases in that group, including hidden rows. Updates validate the selected scenarios before one MAT update. **Generate Report** exports the latest Test Manager run.
 
 Select Input and Output signals in the lower left. Stacked plots share the time cursor and horizontal zoom. **Remove** deselects a signal and **Clear View** clears both plot selections. **Hide Explorer** expands the plots. The viewer shows the latest batch. Tree badges retain the last known verdict per case until invalidated.
+
+## v1.22.0 — Select imported testcases by workbook and sheet in Test Explorer
+
+- Release type: **MINOR**.
 
 ## v1.21.0 — Combine Test Explorer, Signals and Test Viewer in one workspace with project settings and scoped actions
 
