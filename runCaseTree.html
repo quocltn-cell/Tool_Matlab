@@ -25,6 +25,7 @@ button:focus-visible,input:focus-visible{outline:2px solid #2067ac;outline-offse
 .caption{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:1;min-width:0}
 .leaf{padding:3px 5px 3px 10px;margin:1px 0}
 .leaf[data-active=true]{box-shadow:inset 3px 0 #185fac;background:#dfedfc}
+.leaf[data-range=true]{background:#d6eaff;box-shadow:inset 3px 0 #1863b5}
 .leaf .caption{padding:4px 0}
 .leaf>div{display:flex;align-items:center;gap:9px;min-width:0;flex:1;cursor:pointer;min-height:27px}
 input[type=checkbox]{width:16px;height:16px;margin:0;flex:none;accent-color:#215f9b}
@@ -87,9 +88,43 @@ function setup(component){
  }
  menu.onclick=e=>{if(target && e.target.dataset.action){send(e.target.dataset.action,target);close()}};
  document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))close()});
- document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();clearRange();anchor=null}});
  window.addEventListener('blur',close); main.onscroll=close;
  const groups=new Map(),leafBoxes=new Map();
+ let anchor=null,range=[];
+ function clearRange(){
+   for(const row of range)row.node.dataset.range='false';
+   range=[];
+ }
+ function spanTo(row){
+   // Use displayed tree order, skipping filtered and collapsed branches.
+   const rows=Array.from(main.querySelectorAll('.caseCheck'))
+     .filter(box=>!box.closest('[hidden]')).map(box=>box.caseRow);
+   const a=rows.indexOf(anchor),b=rows.indexOf(row);
+   return a<0||b<0?[row]:rows.slice(Math.min(a,b),Math.max(a,b)+1);
+ }
+ function pick(row,shift){
+   clearRange();
+   if(shift && anchor){
+     range=spanTo(row);
+     for(const r of range)r.node.dataset.range='true';
+   }else{
+     anchor=row;
+     send('view',row);
+   }
+ }
+ function tick(row,checked,shift){
+   if(state.busy)return;
+   const chosen=shift?spanTo(row):range.includes(row)?range:[row];
+   for(const r of chosen){
+     r.checked=checked;
+     leafBoxes.get(r).checked=checked;
+   }
+   clearRange();
+   anchor=row;
+   syncGroups();
+   send('select',row);
+ }
  function syncGroups(){
    for(const {box,members} of groups.values()){
      if(!box)continue;
@@ -107,6 +142,7 @@ function setup(component){
    box.setAttribute('aria-label',box.title);
    box.onchange=()=>{
      if(state.busy)return;
+     clearRange();anchor=null;
      for(const member of group.members){
        member.checked=box.checked;
        const leaf=leafBoxes.get(member);
@@ -122,14 +158,14 @@ function setup(component){
    const children=element(parent,'div','group');
    function expand(yes){children.hidden=!yes;b.setAttribute('aria-expanded',String(yes))}
    expand(filter||!collapsed.has(key));
-   b.onclick=()=>{if(children.hidden)collapsed.delete(key);else collapsed.add(key);expand(children.hidden)};
+   b.onclick=()=>{clearRange();anchor=null;if(children.hidden)collapsed.delete(key);else collapsed.add(key);expand(children.hidden)};
    return children;
  }
  function draw(){
    close();const scroll=main.scrollTop;main.textContent='';
    const q=search.value.trim().toLowerCase(),files=new Map(),sheets=new Map();
    // Membership always spans the full catalog, independent of search and expansion.
-   groups.clear();leafBoxes.clear();
+   clearRange();anchor=null;groups.clear();leafBoxes.clear();
    for(const row of state.rows){
      for(const key of [row.file,JSON.stringify([row.file,row.sheet])]){
        if(!groups.has(key))groups.set(key,{members:[]});
@@ -145,10 +181,14 @@ function setup(component){
      row.node=item;item.dataset.active=String(state.active===row.name);
      const label=element(item,'div','');label.title=row.name;
      const box=element(label,'input','caseCheck');leafBoxes.set(row,box);box.type='checkbox';box.checked=row.checked;box.disabled=state.busy;
-     box.onchange=()=>{row.checked=box.checked;syncGroups();send('select',row)};
+     box.caseRow=row;
+     let shiftClick=false;
+     box.onclick=e=>{shiftClick=e.shiftKey};
+     box.onchange=()=>{tick(row,box.checked,shiftClick);shiftClick=false};
      box.setAttribute('aria-label','Select '+row.name);
      const name=element(label,'button','caption',row.name);
-     name.disabled=state.busy;name.onclick=()=>send('view',row);
+     name.disabled=state.busy;name.onclick=e=>pick(row,e && e.shiftKey);
+     name.title=row.name+' — Shift+click another name, then tick once to change the range';
      if(row.status)element(item,'span','badge',row.status.toUpperCase());
      const more=element(item,'button','more','⋯');more.disabled=state.busy;
      more.setAttribute('aria-label','Actions for '+row.name);

@@ -6,7 +6,7 @@ h=(root/'createBusTestHarness.m').read_text(encoding='utf-8')
 reload=s.split('    function reloadExcelPreview(~, ~)',1)[1].split('    function loadTestcaseToHarness',1)[0]
 assert 'processHarness(true, true);' in reload
 assert 'processHarness(false' not in reload
-structural=s.split('    function loadTestcaseToHarness(~, ~)',1)[1].split('    function [visible,checked]',1)[0]
+structural=s.split('    function loadTestcaseToHarness(~, ~)',1)[1].split('    function toggleAllCases()',1)[0]
 assert "'DefaultOption','Cancel'" in structural
 assert 'processHarness(false, true);' in structural
 assert 'selected = excelNames(ismember(availableNames,currentMatNames));' in s

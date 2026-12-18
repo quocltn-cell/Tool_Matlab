@@ -1,14 +1,18 @@
-# Simulink Testing v1.22.0
+# Simulink Testing v2.0.0
 
 ## Workspace
 
-Open **…** to create, open, save or close a project. Select the Simulink model and workbooks, then check the cases to import under **Select testcases for Build Harness**. Settings take effect immediately. Save stores simulation mode, tolerance, verification mode, Fast Restart and coverage options in the project. Existing projects without these options use the defaults.
+Open **…** to create, open, save or close a project. Select the Simulink model and workbooks. **Build Harness** imports all validated cases from those workbooks. The checkboxes in Test Explorer only determine which cases to run. Settings take effect immediately. Save stores simulation mode, tolerance, verification mode, Fast Restart and coverage options in the project. Existing projects without these options use the defaults.
 
 Use **Build Harness** and **Build Test** to prepare a new project. **Update Testcases** refreshes existing MAT scenarios. Use **Load Testcase to Harness** for structural changes. **Show Execution Log** reveals the build and run logs.
 
-Click a testcase name to inspect its signals. Checkboxes control **Run Selected** independently. A workbook or sheet checkbox selects or clears all imported cases in that group, even when collapsed or filtered. A dash indicates a partial selection. Right-click a case to view signals, view its latest run summary, run or update the case, open its harness, run or update the sheet, or update its workbook. Sheet and workbook commands include all imported cases in that group, including hidden rows. Updates validate the selected scenarios before one MAT update. **Generate Report** exports the latest Test Manager run.
+Click a testcase name to inspect its signals. Checkboxes control **Run Selected** independently. A workbook or sheet checkbox selects or clears all imported cases in that group, even when collapsed or filtered. A dash indicates a partial selection. Click the first testcase name, Shift-click the last, then tick or untick one checkbox in the highlighted range. Only visible cases in the range change. Shift-clicking a second checkbox also works. Right-click a case to view signals, view its latest run summary, run or update the case, open its harness, run or update the sheet, or update its workbook. Sheet and workbook commands include all imported cases in that group, including hidden rows. Updates validate the selected scenarios before one MAT update. **Generate Report** exports the latest Test Manager run.
 
 Select Input and Output signals in the lower left. Stacked plots share the time cursor and horizontal zoom. **Remove** deselects a signal and **Clear View** clears both plot selections. **Hide Explorer** expands the plots. The viewer shows the latest batch. Tree badges retain the last known verdict per case until invalidated.
+
+## v2.0.0 — Build all Excel cases, select visible ranges with Shift and retire Off from Integration verify
+
+- Release type: **MAJOR**.
 
 ## v1.22.0 — Select imported testcases by workbook and sheet in Test Explorer
 
@@ -44,12 +48,11 @@ Updating a single case clears its badge and invalidates the previous run report 
 
 ## Run Test and Integration verify
 
-Choose **Run Test → Test Settings → Integration verify**. Build Test creates one Test Manager case with the selected scenario iterations. You can change verification between runs.
+Choose **… → Test Settings → Integration verify**. Build Test creates one Test Manager case with the selected scenario iterations. Projects previously saved with Off now use Checkpoint only. Review this change before comparing results with older runs. You can change verification between runs.
 
 | Choice | When the tool checks each output |
 |---|---|
-| Off (default) | From the first Type O row until another assignment to that signal or the end of the testcase. |
-| Checkpoint only | One sample at each Type O timestamp for that signal. |
+| Checkpoint only (default) | One sample at each Type O timestamp for that signal. |
 | Whole time group | From a Type O row up to but excluding the next positive Excel time change, including changes on input-only and time-only rows. |
 
 Excel times are cumulative delays in milliseconds. A final Type O row checks the last sample. In the Data output plots a pale green band marks each active verification interval for the selected signal. The band indicates timing regardless of the verdict.

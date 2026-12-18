@@ -7,14 +7,19 @@ harness = (root / 'createBusTestHarness.m').read_text()
 viewer = (root / 'testDataViewer.m').read_text()
 
 assert 'integrationTestTab' not in app and 'testModes' not in app
-assert "'Off','Checkpoint only','Whole time group'" in app
+assert "'Items',{'Checkpoint only','Whole time group'}" in app
+assert "saved.Verify = 'Checkpoint only';" in app
+assert "case 'Whole time group'\n        code = 1;" in app
+assert "case 'Checkpoint only'\n        code = 2;" in app
 assert 'tc = getTestCaseByName(suite, model);' in app
 assert app.count('addScenarioTestCase(suite,') == 2  # one call and one definition
 assert 'configureVerification(harness,integrationVerify.Value)' in app
 assert 'BusHarnessCheckpointV1' in app and 'BusHarnessCheckpointV1' in harness
 assert 'levels == 2' in app
 assert "output verification start %.15g ms is off the sample grid" in app
-assert "'Value','0'" in harness
+assert "'Position',[660 55 705 85],'Value','2'" in harness
+assert 'BusHarnessInputOnly' in app and 'BusHarnessInputOnly' in harness
+assert 'if integration && ~inputOnlyAssessment(harness)' in app
 assert 'integrationMode + " == 0 || " + eventSymbols(k) + " >= " + integrationMode' in harness
 assert 'scenario = addElement(scenario, track, char(eventNames(j)));' in harness
 assert 'verificationWindow(windowTimes,[rows.Time],fixedStep)' in harness

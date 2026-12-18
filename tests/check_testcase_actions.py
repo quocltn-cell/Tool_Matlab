@@ -10,7 +10,7 @@ assert "readTestcaseNames()" in preview
 assert "processHarness(true, true);" in preview
 assert 'if harnessFile == "" || ~isfile(harnessFile)' in preview
 assert "save_system(" not in preview
-structural=src.split("    function loadTestcaseToHarness(~, ~)",1)[1].split("    function [visible,checked]",1)[0]
+structural=src.split("    function loadTestcaseToHarness(~, ~)",1)[1].split("    function toggleAllCases()",1)[0]
 assert "uiconfirm(app" in structural
 assert "processHarness(false, true);" in structural
 load=src.split("    function processHarness(reload, updateAll)",1)[1].split("    function buildTest(~, ~)",1)[0]
@@ -29,3 +29,6 @@ assert "Simulink.ModelReference.refresh(cut)" in helper
 assert "idx = find(keys == wire.Key)" in helper
 assert "copyfile(fullfile(backup,matName),matFile,'f')" in helper
 print("PASS: structural update targets the existing harness and restores named editor connections")
+
+assert 'pendingList' not in src and 'pendingCatalog' not in src
+assert 'selected = excelNames;' in load and 'testcaseList.Data' not in load

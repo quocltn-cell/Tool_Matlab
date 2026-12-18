@@ -21,7 +21,7 @@ assert "sldiagviewer.diary(file)" in viewer and "sldiagviewer.diary('off')" in v
 assert "fullfile(projectRoot,'output')" in writer
 assert "'ErrorLog_' char(stamp) '.txt'" in writer and "'UTF-8'" in writer
 build = app.split("function processHarness", 1)[1].split("function switchTestMode", 1)[0]
-assert build.index("startDiagnosticCapture()") < build.index("readHarnessExcelNames")
+assert build.index("startDiagnosticCapture()") < build.index("readHarnessExcel(excel,")
 assert "captureCommandDiagnostics(@generateHarness)" in build
 assert "rethrow(buildFailure)" in build
 assert "saveHarnessErrorLog(operation,selected);" in build

@@ -36,7 +36,6 @@ treeRevision = 0;
 activeCase = "";
 runCatalog = struct('File',{},'Sheet',{},'Name',{});
 runVerdicts = strings(0,1);
-pendingCatalog = struct('Kind',{},'File',{},'Sheet',{},'Name',{});
 projectFile = '';
 project = emptyProject();
 pinSupported = ~verLessThan('matlab','9.10'); % uifigure always-on-top since R2021a.
@@ -90,23 +89,7 @@ openModelButton = uibutton(fileGrid, 'Text', 'Open Model', 'Tooltip', 'Open the 
 [excelList, openTestCaseButton] = workbookControls(2, 'Test Case Excel Files', 'Test Case', false);
 [commonList, openCommonButton] = workbookControls(3, 'Test Common Files', 'Test Common', true);
 
-configGrid = uigridlayout(workspace,[1 2],'ColumnWidth',{'1x','1x'},'Padding',[0 0 0 0]);
-pendingPanel = uipanel(configGrid, 'Title', 'Select testcases for Build Harness', ...
-    'FontWeight', 'bold');
-pendingGrid = uigridlayout(pendingPanel, [2 1], 'RowHeight', {28, '1x'}, ...
-    'Padding', [10 6 10 8], 'RowSpacing', 4);
-pendingToolbar = uigridlayout(pendingGrid, [1 2], ...
-    'ColumnWidth', {'1x', 100}, 'Padding', [0 0 0 0], 'ColumnSpacing', 6);
-pendingCount = uilabel(pendingToolbar, 'Text', 'Add an Excel test case file to show available test cases.', ...
-    'FontColor', muted);
-pendingSelectAll = uibutton(pendingToolbar, 'Text', 'Select All', 'Enable', 'off', ...
-    'ButtonPushedFcn', @(~, ~) toggleAllCases('pending'));
-pendingList = uitable(pendingGrid, 'Data', emptyTestcaseTable(), ...
-    'ColumnName', {'Import', 'Test Case'}, 'ColumnEditable', [true false], ...
-    'ColumnWidth', {65, 'auto'}, 'RowName', {}, ...
-    'CellEditCallback', @pendingSelectionChanged);
-
-runSettings = uipanel(configGrid, 'Title', 'Test Settings', 'FontWeight', 'bold');
+runSettings = uipanel(workspace, 'Title', 'Test Settings', 'FontWeight', 'bold');
 runOptions = uigridlayout(runSettings, [6 1], 'RowHeight', {22, 26, 26, 26, 22, 0}, ...
     'Padding', [8 6 8 6], 'RowSpacing', 4, 'Scrollable', 'on');
 fastRestart = uicheckbox(runOptions, 'Text', 'Fast Restart mode', ...
@@ -123,8 +106,8 @@ toleranceField = uieditfield(toleranceOptions,'numeric','Limits',[0 Inf],'UpperL
     'Value',0,'Tooltip','Floating-point equality tolerance, e.g. 0.001 or 0.01');
 verifyOptions = uigridlayout(runOptions,[1 2],'ColumnWidth',{112,'1x'},'Padding',[0 0 0 0]);
 uilabel(verifyOptions,'Text','Integration verify');
-integrationVerify = uidropdown(verifyOptions,'Items',{'Off','Checkpoint only','Whole time group'}, ...
-    'Value','Off','Tooltip','Off holds each expected value until the next assignment to that output.');
+integrationVerify = uidropdown(verifyOptions,'Items',{'Checkpoint only','Whole time group'}, ...
+    'Value','Checkpoint only','Tooltip','Verify at the checkpoint or throughout its time group.');
 coverageEnabled = uicheckbox(runOptions, 'Text', 'Enable Coverage', ...
     'ValueChangedFcn', @onCoverageChanged);
 metricGrid = uigridlayout(runOptions, [5 2], 'RowHeight', {20, 20, 20, 20, 20}, ...
@@ -183,7 +166,7 @@ testcaseToolbar = uigridlayout(testcaseGrid, [1 2], ...
 testcaseCount = uilabel(testcaseToolbar, 'Text', 'Select an Excel file to import test cases.', ...
     'FontColor', muted);
 testcaseSelectAll = uibutton(testcaseToolbar, 'Text', 'Select All', 'Enable', 'off', ...
-    'ButtonPushedFcn', @(~, ~) toggleAllCases('imported'));
+    'ButtonPushedFcn', @(~, ~) toggleAllCases());
 % Keep logical checkbox data for Run Test and scenario mapping.
 % The HTML tree renders the same ordered rows used by Test Manager.
 testcaseList = uitable(app, 'Data', emptyTestcaseTable(), ...
@@ -437,7 +420,6 @@ dataViewer.clear();
         runVerdicts = strings(0,1);
         testcaseList.Data = emptyTestcaseTable();
         renderRunTestcaseRows();
-        pendingList.Data = emptyTestcaseTable();
         stopRunMonitor();
         runStatusLabel.Text = 'Status: Ready';
         buildElapsedLabel.Text = 'Build elapsed: 00:00:00';
@@ -449,9 +431,12 @@ dataViewer.clear();
         runActiveLabel.Text = 'Testcase Running: —';
         renderRunLog();
         options = struct('FastRestart',false,'Mode','Normal','Coverage',false, ...
-            'Tolerance',0,'Verify','Off','Metrics','d');
+            'Tolerance',0,'Verify','Checkpoint only','Metrics','d');
         if isfield(data,'TestSettings')
             saved = data.TestSettings;
+            if isstruct(saved) && isscalar(saved) && isfield(saved,'Verify') && isequal(saved.Verify,'Off')
+                saved.Verify = 'Checkpoint only';
+            end
             if isstruct(saved) && isscalar(saved) && all(isfield(saved,fieldnames(options))) && ...
                     islogical(saved.FastRestart) && isscalar(saved.FastRestart) && ...
                     islogical(saved.Coverage) && isscalar(saved.Coverage) && ...
@@ -680,17 +665,12 @@ dataViewer.clear();
         dataViewer.setExcelInputs(excelPaths,commonPaths);
         previousRun = testcaseList.Data;
         selectedRun = previousRun.TestCase(previousRun.Selected);
-        previousPending = pendingList.Data;
-        previousCatalog = pendingCatalog;
-        pendingCatalog = struct('Kind',{},'File',{},'Sheet',{},'Name',{});
         if isempty(excelPaths)
             activeCase = "";
             dataViewer.clear();
             testcaseList.Data = emptyTestcaseTable();
             renderRunTestcaseRows();
-            pendingList.Data = emptyTestcaseTable();
             testcaseCount.Text = 'Select an Excel file to import test cases.';
-            pendingCount.Text = 'No Excel test cases loaded.';
             refreshSelectAllButtons();
             return
         end
@@ -718,48 +698,18 @@ dataViewer.clear();
             testcaseList.Data = table(ismember(current, selectedRun), current, ...
                 'VariableNames', {'Selected', 'TestCase'});
             renderRunTestcaseRows();
-            visible = strings(0,1);
-            checked = false(0,1);
-            % Display a hierarchical list: File -> Sheet -> Testcase.
-            for file = reshape(string(excelPaths),1,[])
-                if ~any(string({entries.File}) == file), continue; end
-                [~,base,ext] = fileparts(file);
-                [visible,checked] = addPendingRow('File',file,"","", "[FILE] " + string(base)+string(ext), visible,checked,previousCatalog,previousPending);
-                sheets = unique(string({entries(string({entries.File}) == file).Sheet}),'stable');
-                for sheet = reshape(sheets,1,[])
-                    [visible,checked] = addPendingRow('Sheet',file,sheet,"", "    [SHEET] " + sheet, visible,checked,previousCatalog,previousPending);
-                    for entry = entries
-                        if entry.File ~= file || entry.Sheet ~= sheet, continue; end
-                        [visible,checked] = addPendingRow('Case',file,sheet,entry.Name, "        " + entry.Name, visible,checked,previousCatalog,previousPending);
-                    end
-                end
-            end
-            % Parents are checked iff all descendant cases are checked.
-            for j = numel(pendingCatalog):-1:1
-                if ~strcmp(pendingCatalog(j).Kind,'Case')
-                    children = childIndexes(j);
-                    checked(j) = ~isempty(children) && all(checked(children));
-                end
-            end
-            pendingList.Data = table(checked, visible, ...
-                'VariableNames',{'Selected','TestCase'});
             testcaseCount.Text = sprintf('%d imported test case(s)', numel(current));
             duplicateNames = unique(names(arrayfun(@(j) nnz(strcmpi(names,names(j)))>1, 1:numel(names))));
-            if isempty(duplicateNames)
-                pendingCount.Text = sprintf('%d Excel test cases in %d workbook(s); select file/sheet/case.', ...
-                    numel(names), numel(excelPaths));
-            else
-                pendingCount.Text = sprintf('%d cases; DUPLICATE names: %s. Build Log will show details.', ...
-                    numel(names), char(strjoin(duplicateNames,', ')));
+            if ~isempty(duplicateNames)
+                testcaseCount.Text = 'Duplicate testcase names. See Build Log.';
+                appendLog("Duplicate testcase names: " + strjoin(duplicateNames,', '));
             end
             refreshSelectAllButtons();
         catch failure
             previewFailure = failure;
             appendLog(buildFailureLines(failure, 'Excel preview failed'));
-            pendingList.Data = emptyTestcaseTable();
             testcaseList.Data = emptyTestcaseTable();
             renderRunTestcaseRows();
-            pendingCount.Text = ['Excel preview failed: ' failure.message];
             testcaseCount.Text = 'Could not preview Excel test cases.';
             refreshSelectAllButtons();
         end
@@ -829,80 +779,12 @@ dataViewer.clear();
         end
     end
 
-    function [visible,checked] = addPendingRow(kind,file,sheet,name,label, ...
-            visible,checked,previousCatalog,previousPending)
-        idx = numel(pendingCatalog)+1;
-        pendingCatalog(idx) = struct('Kind',kind,'File',file, ...
-            'Sheet',sheet,'Name',name);
-        visible(end+1,1) = label;
-        checked(end+1,1) = true;
-        if ~strcmp(kind,'Case'), return; end
-        for old = 1:numel(previousCatalog)
-            if strcmp(previousCatalog(old).Kind,'Case') && ...
-                    previousCatalog(old).File == file && ...
-                    previousCatalog(old).Sheet == sheet && ...
-                    previousCatalog(old).Name == name && ...
-                    old <= height(previousPending)
-                checked(idx) = previousPending.Selected(old);
-                break
-            end
-        end
-    end
-
-    function ids = childIndexes(index)
-        ids = zeros(0,1);
-        if isempty(pendingCatalog) || index > numel(pendingCatalog), return; end
-        parent = pendingCatalog(index);
-        for j = 1:numel(pendingCatalog)
-            x = pendingCatalog(j);
-            if ~strcmp(x.Kind,'Case') || x.File ~= parent.File, continue; end
-            if strcmp(parent.Kind,'File') || ...
-                    (strcmp(parent.Kind,'Sheet') && x.Sheet == parent.Sheet)
-                ids(end+1,1) = j; %#ok<AGROW>
-            end
-        end
-    end
-
-    function pendingSelectionChanged(~,event)
-        if busy, return; end
-        rows = pendingList.Data;
-        if isempty(rows) || isempty(event.Indices), return; end
-        idx = event.Indices(1);
-        if idx > numel(pendingCatalog), return; end
-        if ~strcmp(pendingCatalog(idx).Kind,'Case')
-            children = childIndexes(idx);
-            rows.Selected(children) = logical(event.NewData);
-        end
-        for j = numel(pendingCatalog):-1:1
-            if ~strcmp(pendingCatalog(j).Kind,'Case')
-                children = childIndexes(j);
-                rows.Selected(j) = ~isempty(children) && all(rows.Selected(children));
-            end
-        end
-        pendingList.Data = rows;
-        refreshSelectAllButtons();
-    end
-
-    function toggleAllCases(whichList)
-        % Toggle only the checkbox column, without changing testcase names.
-        if busy
-            return
-        end
-        if strcmp(whichList, 'pending')
-            tbl = pendingList;
-        else
-            tbl = testcaseList;
-        end
-        rows = tbl.Data;
-        if isempty(rows) || height(rows) == 0
-            return
-        end
-        newValue = ~all(rows.Selected);
-        rows.Selected(:) = newValue;
-        tbl.Data = rows;
-        if strcmp(whichList, 'imported')
-            renderRunTestcaseRows();
-        end
+    function toggleAllCases()
+        rows = testcaseList.Data;
+        if busy || isempty(rows), return; end
+        rows.Selected(:) = ~all(rows.Selected);
+        testcaseList.Data = rows;
+        renderRunTestcaseRows();
         refreshSelectAllButtons();
     end
 
@@ -1035,8 +917,6 @@ dataViewer.clear();
     end
 
     function refreshSelectAllButtons()
-        % Keep both controls in sync with individual checkbox edits.
-        updateSelectAllButton(pendingSelectAll, pendingList.Data);
         updateSelectAllButton(testcaseSelectAll, testcaseList.Data);
     end
 
@@ -1099,25 +979,6 @@ dataViewer.clear();
                 start(buildTimer);
             end
             checkCancel();
-            rows = pendingList.Data;
-            if numel(pendingCatalog) == height(rows)
-                mask = rows.Selected & strcmp({pendingCatalog.Kind}', 'Case');
-                selected = string({pendingCatalog(mask).Name})';
-            end
-            if updateAll
-                [excelNames, ~] = readHarnessExcelNames(excelPaths);
-                excelNames = reshape(string(excelNames),[],1);
-                if reload
-                    % Reload may update existing scenarios only.
-                    currentMatNames = importedScenarioNames();
-                    availableNames = harnessScenarioNames(excelNames);
-                    selected = excelNames(ismember(availableNames,currentMatNames));
-                else
-                    % Update the interface for every Excel testcase.
-                    selected = excelNames;
-                end
-            end
-            total = numel(selected);
             model = string(modelPath);
             excel = string(excelPaths);
             if isempty(excel)
@@ -1129,11 +990,16 @@ dataViewer.clear();
             requireHarnessFunction('readHarnessExcel',4);
             stepProgress(15,'Reading and validating Excel workbooks');
             [allCases, merged] = readHarnessExcel(excel, commonPaths, strings(0,1), @checkCancel);
-            allNames = reshape(string({allCases.Name}),[],1);
-            if ~all(ismember(selected,allNames))
-                error('BusHarnessApp:ImportSelection', ...
-                    'The Excel testcase list has changed. Refresh the selection.');
+            % Build and structural load use the complete validated workbook set.
+            % Run Selected checkboxes never limit the generated harness.
+            excelNames = reshape(string({allCases.Name}),[],1);
+            selected = excelNames;
+            if reload
+                currentMatNames = importedScenarioNames();
+                availableNames = harnessScenarioNames(excelNames);
+                selected = excelNames(ismember(availableNames,currentMatNames));
             end
+            total = numel(selected);
             if total == 0
                 error('BusHarnessApp:ImportSelection', 'No compatible existing testcase is available for this operation. Build Harness or use Load Testcase to Harness.');
             end
@@ -1158,7 +1024,7 @@ dataViewer.clear();
                     'No existing harness found. Use Build Harness first.');
             end
             mergedPaths = string(fullfile(outputFolder,'Testcases_Merged.xlsx'));
-            selectedCases = allCases(ismember(allNames,selected));
+            selectedCases = allCases(ismember(excelNames,selected));
             [info, buildFailure, commandDiagnostics] = captureCommandDiagnostics(@generateHarness);
             if ~isempty(buildFailure)
                 rethrow(buildFailure);
@@ -1196,9 +1062,7 @@ dataViewer.clear();
                     ['SimulationStatus at reload: ' char(info.SimulationStatusAtReload)]; ...
                     'MAT values verified on disk. Signal Editor runtime cache not verified.'; ...
                     'Check the next Run Test output to confirm the updated Value is used.'};
-                [excelNames, ~] = readHarnessExcelNames(excelPaths);
-                addedExcel = reshape(string(excelNames),[],1);
-                addedExcel = addedExcel(~ismember(addedExcel,selected));
+                addedExcel = excelNames(~ismember(excelNames,selected));
                 if ~isempty(addedExcel)
                     buildLogArea.Value = [buildLogArea.Value; ...
                         {sprintf('%d new Excel testcase(s) not imported into MAT. Use Load Testcase to Harness.',numel(addedExcel))}];
@@ -1623,7 +1487,7 @@ dataViewer.clear();
                 if str2double(get_param(toleranceBlock,'Value')) ~= tolerance
                     set_param(toleranceBlock,'Value',num2str(tolerance,17));
                 end
-            elseif tolerance > 0
+            elseif tolerance > 0 && ~inputOnlyAssessment(harness)
                 error('BusHarnessApp:LegacyTolerance','Use Load Testcase to Harness to add tolerance support before running.');
             end
             appendTestLog(sprintf('Floating-point absolute tolerance: %.15g',tolerance));
@@ -2544,14 +2408,11 @@ dataViewer.clear();
         updateReportButton();
         if value
             testcaseSelectAll.Enable = 'off';
-            pendingSelectAll.Enable = 'off';
             testcaseList.Enable = 'off';
             renderRunTestcaseRows();
-            pendingList.Enable = 'off';
         else
             testcaseList.Enable = 'on';
             renderRunTestcaseRows();
-            pendingList.Enable = 'on';
             refreshSelectAllButtons();
         end
         fastRestart.Enable = enabled;
@@ -2869,14 +2730,26 @@ end
 
 function code = verificationCode(choice)
 % Mode 1 retains compatibility with existing interval-based harnesses.
-code = find(strcmp(choice,{'Off','Whole time group','Checkpoint only'}),1)-1;
+switch choice
+    case 'Whole time group'
+        code = 1;
+    case 'Checkpoint only'
+        code = 2;
+    otherwise
+        error('BusHarnessApp:VerificationMode','Invalid Integration verify selection.');
+end
+end
+
+function yes = inputOnlyAssessment(harness)
+assessment = getSimulinkBlockHandle([harness '/Test Assessment']);
+yes = assessment >= 0 && strcmp(get_param(assessment,'Tag'),'BusHarnessInputOnly');
 end
 
 function configureVerification(harness,choice)
+if inputOnlyAssessment(harness), return; end
 code = verificationCode(choice);
 block = getSimulinkBlockHandle([harness '/Verification Mode']);
 if block < 0
-    if code == 0, return; end
     error('BusHarnessApp:VerificationMode','Use Load Testcase to Harness to enable Integration verify.');
 end
 if code == 2 && ~strcmp(get_param(block,'Tag'),'BusHarnessCheckpointV1')
@@ -3381,7 +3254,7 @@ if ~isempty(missing)
         'Selected scenario(s) missing in current Signal Editor MAT: %s. Reload or Build Test.', ...
         strjoin(cellstr(missing),', '));
 end
-if integration
+if integration && ~inputOnlyAssessment(harness)
     step = str2double(get_param(harness,'FixedStep'));
     if getSimulinkBlockHandle([harness '/Verification Mode']) < 0
         error('BusHarnessApp:VerificationMode','Use Load Testcase to Harness to enable Integration verify.');

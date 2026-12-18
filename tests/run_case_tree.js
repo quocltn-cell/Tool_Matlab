@@ -3,12 +3,14 @@ const fs = require('fs'), path = require('path'), assert = require('assert');
 const html = fs.readFileSync(path.join(__dirname,'..','runCaseTree.html'),'utf8');
 class Element {
     constructor(tag){this.tag=tag; this.children=[]; this.value=''; this.dataset={}; this.style={}; this.offsetWidth=175; this.offsetHeight=96; this.scrollTop=0}
-    appendChild(child){this.children.push(child)}
+    appendChild(child){child.parent=this;this.children.push(child)}
     set textContent(s){this.children=[];this.text=s}
     setAttribute(k,v){this[k]=v}
     addEventListener(){}
     focus(){}
     querySelector(k){return this.children[0]}
+    querySelectorAll(cls){return this.all().filter(e=>'.'+e.className===cls)}
+    closest(selector){assert.equal(selector,'[hidden]');return this.hidden?this:this.parent?.closest(selector)}
     all(){return [this,...this.children.flatMap(child=>child.all())]}
 }
 const main = new Element('main'), input = new Element('input'), menu = new Element('div');
@@ -94,4 +96,23 @@ input.value='';input.oninput();
 assert(find('caseCheck').every(box=>box.checked));
 toggle(find('bookCheck')[0],false,[4]);
 toggle(find('bookCheck')[1],false,[]);
+// Shift+name selects visible rows, without ticking or running anything yet.
+find("branch")[0].onclick(); // reopen the workbook collapsed above
+const pick=(i,shiftKey=false)=>find('caseCheck')[i].parent.children[1].onclick({shiftKey});
+pick(2);const before=bridge.Data;pick(0,true);
+assert.equal(bridge.Data,before);
+assert.equal(main.all().filter(el=>el.dataset.range==='true').length,3);
+toggle(find('caseCheck')[1],true,[1,2,3]);
+assert(find('bookCheck')[0].checked);
+pick(0);pick(2,true);toggle(find('caseCheck')[2],false,[]);
+find('branch')[1].onclick(); // hide Coord
+pick(2);pick(3,true);toggle(find('caseCheck')[2],true,[3,4]);
+find('branch')[1].onclick();
+input.value='a';input.oninput(); // Ready and Fault
+pick(0);pick(1,true);toggle(find('caseCheck')[0],true,[2,3,4]);
+assert(find('bookCheck')[0].indeterminate);
+input.value='';input.oninput();
+toggle(find('caseCheck')[0],true,[1,2,3,4]);
+find('caseCheck')[2].onclick({shiftKey:true});
+toggle(find('caseCheck')[2],false,[4]);
 console.log('PASS: tree, filters, checked rows, verdicts, scoped actions and busy state');

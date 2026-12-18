@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [2.0.0] - 2026-12-18
+
+### Changed
+- Build all Excel cases, select visible ranges with Shift and retire Off from Integration verify
+
 ## [1.22.0] - 2026-12-18
 
 ### Added

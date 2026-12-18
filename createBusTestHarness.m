@@ -327,8 +327,8 @@ try
         period = verifySampleTime(cases, inputs(runnable));
         checkMode = getSimulinkBlockHandle([harness '/Verification Mode']);
         if checkMode < 0
-        checkMode = add_block('simulink/Sources/Constant',[harness '/Verification Mode'], ...
-            'Position',[660 55 705 85],'Value','0');
+            checkMode = add_block('simulink/Sources/Constant',[harness '/Verification Mode'], ...
+                'Position',[660 55 705 85],'Value','2');
         end
         set_param(checkMode,'Tag','BusHarnessCheckpointV1','UserData',period,'UserDataPersistent','on');
         checkModePorts = get_param(checkMode,'PortHandles');
@@ -355,6 +355,10 @@ try
             expectedModelPorts, expectedSymbols, comparisonSymbols, eventSymbols, ...
             checkModeSymbol, toleranceSymbol, period);
         verifyCount = numel(verifyRules);
+    elseif ~isempty(cases)
+        % Mark input-only harnesses explicitly. Missing mode controls on
+        % older, unmarked assessments must still trigger validation.
+        set_param(assessment,'Tag','BusHarnessInputOnly');
     end
 
     sourceY = 180 + max(55, 25*numel(editorTypes));
