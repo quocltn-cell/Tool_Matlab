@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [2.2.1] - 2026-12-18
+
+### Fixed
+- Keep Build Log and Run Log side by side at full height when resizing
+
 ## [2.2.0] - 2026-12-18
 
 ### Added

@@ -65,9 +65,15 @@ paneShares = [1/3 0.36 0.5 0.4];
 body = uigridlayout(layout,[3 3],'ColumnWidth',{'1x',7,'2x'},'RowHeight',{'1x',0,0}, ...
     'Padding',[0 0 0 0],'ColumnSpacing',0,'RowSpacing',0);
 explorer = uigridlayout(body,[3 1],'RowHeight',{'1x',0,0},'Padding',[0 0 0 0],'RowSpacing',0);
+explorer.Layout.Row = 1;
+explorer.Layout.Column = 1;
+workspaceDivider = makeDivider(body,1,2);
 viewerPanel = uipanel(body,'Title','Test Viewer','FontWeight','bold');
+viewerPanel.Layout.Row = 1;
 viewerPanel.Layout.Column = 3;
-logSplit = uigridlayout(body,[1 3],'Padding',[0 0 0 0],'ColumnSpacing',0,'Visible','off');
+heightDivider = makeDivider(body,2,[1 3]);
+logSplit = uigridlayout(body,[1 3],'RowHeight',{'1x'},'ColumnWidth',{'1x',7,'1x'}, ...
+    'Padding',[0 0 0 0],'ColumnSpacing',0,'RowSpacing',0,'Visible','off');
 logSplit.Layout.Row = 3;
 logSplit.Layout.Column = [1 3];
 settings = uifigure('Name','Settings','Visible','off','Position',[95 45 935 655], ...
@@ -179,10 +185,17 @@ testcaseRows = uihtml(testcaseGrid,'HTMLSource', ...
     fullfile(fileparts(mfilename('fullpath')),'runCaseTree.html'), ...
     'DataChangedFcn',@handleTreeAction);
 testcaseRows.Layout.Row = 2;
+signalDivider = makeDivider(explorer,2,1);
 signalsPanel = uipanel(explorer,'Title','Signals','FontWeight','bold');
 signalsPanel.Layout.Row = 3;
 signalsPanel.Visible = 'off';
+% Fill the row from left to right so auto-placement cannot append a second row.
+results = uipanel(logSplit, 'Title', 'Build Log' , 'FontWeight', 'bold');
+results.Layout.Row = 1;
+results.Layout.Column = 1;
+logDivider = makeDivider(logSplit,1,2);
 testLog = uipanel(logSplit,'Title','Run Log','FontWeight','bold');
+testLog.Layout.Row = 1;
 testLog.Layout.Column = 3;
 testLogLayout = uigridlayout(testLog,[3 1],'RowHeight',{30,24,'1x'}, ...
     'Padding',[10 6 10 10],'RowSpacing',4);
@@ -202,15 +215,12 @@ testMessages = uitextarea(app,'Editable','off','Visible','off');
 testMessages.Value = {''};
 richRunLog = uihtml(testLogLayout,'HTMLSource','<div></div>');
 richRunLog.Layout.Row = 3;
-results = uipanel(logSplit, 'Title', 'Build Log' , 'FontWeight', 'bold');
 resultsGrid = uigridlayout(results, [2 1], 'RowHeight', {22, '1x'}, 'Padding', [10 6 10 10]);
 buildElapsedLabel = uilabel(resultsGrid, 'Text', 'Build elapsed: 00:00:00', ...
     'FontWeight', 'bold', 'FontColor', navy);
 buildLogArea = uitextarea(resultsGrid, 'Editable', 'off', ...
     'Value', {'Ready to build a harness.'});
-results.Layout.Column = 1;
-dividers = [makeDivider(body,1,2), makeDivider(body,2,[1 3]), ...
-    makeDivider(logSplit,1,2), makeDivider(explorer,2,1)];
+dividers = [workspaceDivider,heightDivider,logDivider,signalDivider];
 app.WindowButtonDownFcn = @beginPaneDrag;
 paneDrag = [];
 dataViewer = testDataViewer(viewerPanel,@appendTestLog,signalsPanel);

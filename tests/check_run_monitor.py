@@ -51,3 +51,12 @@ for index, target in enumerate(('body.ColumnWidth','body.RowHeight','logSplit.Co
     assert f'{target} = paneSizes({index},true)' in s
 for prop, saved in [('WindowButtonMotionFcn','motion'), ('WindowButtonUpFcn','up'), ('Pointer','pointer')]:
     assert f'app.{prop} = paneDrag.{saved};' in s
+
+# Filling the last column first can push Build Log into an implicit second row.
+log_cells = ["results = uipanel(logSplit", "results.Layout.Row = 1;", "results.Layout.Column = 1;",
+             "makeDivider(logSplit,1,2)", "testLog = uipanel(logSplit",
+             "testLog.Layout.Row = 1;", "testLog.Layout.Column = 3;"]
+positions = [s.index(cell) for cell in log_cells]
+assert positions == sorted(positions)
+assert "logSplit = uigridlayout(body,[1 3],'RowHeight',{'1x'}" in s
+assert "dividers = [workspaceDivider,heightDivider,logDivider,signalDivider]" in s
