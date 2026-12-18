@@ -6,9 +6,8 @@ s = (Path(__file__).resolve().parents[1] / 'BusHarnessApp.m').read_text()
 for snippet in (
     "body = uigridlayout(layout,[3 3]",
     "testcases = uipanel(explorer",
-    "logSplit.Layout.Column = [1 3]",
-    "testLog.Layout.Column = 3",
-    "results.Layout.Column = 1",
+    "testLog.Layout.Column = [1 3]",
+    "testLog.Layout.Row = 3",
     "runStatusLabel = uilabel(runMonitorBar",
     "runElapsedLabel = uilabel(runMonitorBar",
     "runCompileLabel = uilabel(runMonitorBar",
@@ -47,16 +46,14 @@ viewer = (Path(__file__).resolve().parents[1] / 'testDataViewer.m').read_text()
 report = viewer.split('function showReport(',1)[1].split('function clearPlots()',1)[0]
 assert 'selectScenario(' not in report and 'state.SelectedCase' not in report
 assert 'namesForOutput(name,excelName)' in report and 'outputRowColors(reportNames,string(name))' in report
-for index, target in enumerate(('body.ColumnWidth','body.RowHeight','logSplit.ColumnWidth','explorer.RowHeight'),1):
+for index, target in enumerate(('body.ColumnWidth','body.RowHeight','explorer.RowHeight'),1):
     assert f'{target} = paneSizes({index},true)' in s
 for prop, saved in [('WindowButtonMotionFcn','motion'), ('WindowButtonUpFcn','up'), ('Pointer','pointer')]:
     assert f'app.{prop} = paneDrag.{saved};' in s
 
-# Filling the last column first can push Build Log into an implicit second row.
-log_cells = ["results = uipanel(logSplit", "results.Layout.Row = 1;", "results.Layout.Column = 1;",
-             "makeDivider(logSplit,1,2)", "testLog = uipanel(logSplit",
-             "testLog.Layout.Row = 1;", "testLog.Layout.Column = 3;"]
-positions = [s.index(cell) for cell in log_cells]
-assert positions == sorted(positions)
-assert "logSplit = uigridlayout(body,[1 3],'RowHeight',{'1x'}" in s
-assert "dividers = [workspaceDivider,heightDivider,logDivider,signalDivider]" in s
+assert 'dividers = [workspaceDivider,heightDivider,signalDivider]' in s
+assert 'first = {testcases,testLog,signalsPanel}' in s
+assert "logSplit" not in s and "logDivider" not in s
+assert 'lines = [build; run];' in s and 'lines = [run; build];' in s
+assert 'renderRunLog(true);' in s and 'buildMessages = string(messages(:));' in s
+assert 'parent.Parent.SelectedTab' not in viewer

@@ -1005,7 +1005,7 @@ dragState = struct('Active',false,'Axis',[], ...
             modifiers = string(evt.Modifier);
             ctrlAlt = any(strcmpi(modifiers,'control')) && ...
                 any(strcmpi(modifiers,'alt'));
-            if ~isequal(parent.Parent.SelectedTab,parent)
+            if ~isgraphics(parent) || strcmp(parent.Visible,'off') || isempty(view.Axes)
                 if isa(priorKeyHandler,'function_handle'), priorKeyHandler(src,evt); end
                 return
             end

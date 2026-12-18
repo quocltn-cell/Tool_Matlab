@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [2.4.0] - 2026-12-18
+
+### Added
+- Combine harness and test messages in one full-width Execution Log and fix keyboard shortcuts in the single-screen viewer
+
 ## [2.3.0] - 2026-12-18
 
 ### Added

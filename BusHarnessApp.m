@@ -65,7 +65,7 @@ runCancelButton = uibutton(headerGrid, 'Text', 'Stop', 'Enable', 'off', ...
 menuButton = uibutton(headerGrid,'Text','…','FontSize',20,'Tooltip','Settings and project commands', ...
     'ButtonPushedFcn',@showSettings);
 % Each split stores the fraction occupied by the left or bottom pane.
-paneShares = [1/3 0.36 0.5 0.4];
+paneShares = [1/3 0.36 0.4];
 body = uigridlayout(layout,[3 3],'ColumnWidth',{'1x',7,'2x'},'RowHeight',{'1x',0,0}, ...
     'Padding',[0 0 0 0],'ColumnSpacing',0,'RowSpacing',0);
 explorer = uigridlayout(body,[3 1],'RowHeight',{'1x',0,0},'Padding',[0 0 0 0],'RowSpacing',0);
@@ -76,10 +76,9 @@ viewerPanel = uipanel(body,'Title','Test Viewer','FontWeight','bold');
 viewerPanel.Layout.Row = 1;
 viewerPanel.Layout.Column = 3;
 heightDivider = makeDivider(body,2,[1 3]);
-logSplit = uigridlayout(body,[1 3],'RowHeight',{'1x'},'ColumnWidth',{'1x',7,'1x'}, ...
-    'Padding',[0 0 0 0],'ColumnSpacing',0,'RowSpacing',0,'Visible','off');
-logSplit.Layout.Row = 3;
-logSplit.Layout.Column = [1 3];
+testLog = uipanel(body,'Title','Execution Log','FontWeight','bold','Visible','off');
+testLog.Layout.Row = 3;
+testLog.Layout.Column = [1 3];
 settings = uifigure('Name','Settings','Visible','off','Position',[95 45 935 655], ...
     'Color',paper,'CloseRequestFcn',@hideSettings);
 app.DeleteFcn = @deleteWorkspace;
@@ -193,38 +192,28 @@ signalDivider = makeDivider(explorer,2,1);
 signalsPanel = uipanel(explorer,'Title','Signals','FontWeight','bold');
 signalsPanel.Layout.Row = 3;
 signalsPanel.Visible = 'off';
-% Fill the row from left to right so auto-placement cannot append a second row.
-results = uipanel(logSplit, 'Title', 'Build Log' , 'FontWeight', 'bold');
-results.Layout.Row = 1;
-results.Layout.Column = 1;
-logDivider = makeDivider(logSplit,1,2);
-testLog = uipanel(logSplit,'Title','Run Log','FontWeight','bold');
-testLog.Layout.Row = 1;
-testLog.Layout.Column = 3;
 testLogLayout = uigridlayout(testLog,[3 1],'RowHeight',{30,24,'1x'}, ...
     'Padding',[10 6 10 10],'RowSpacing',4);
-runMonitorBar = uigridlayout(testLogLayout,[1 3], ...
-    'ColumnWidth',{'1.2x','0.9x','1.1x'},'Padding',[0 0 0 0], ...
+runMonitorBar = uigridlayout(testLogLayout,[1 4], ...
+    'ColumnWidth',{175,'1x',170,'1.3x'},'Padding',[0 0 0 0], ...
     'ColumnSpacing',6);
-runStatusLabel = uilabel(runMonitorBar,'Text','Status: Ready', ...
+buildElapsedLabel = uilabel(runMonitorBar,'Text','Build elapsed: 00:00:00', ...
+    'FontWeight','bold','FontColor',navy);
+runStatusLabel = uilabel(runMonitorBar,'Text','Run status: Ready', ...
     'FontWeight','bold','FontColor',muted);
-runElapsedLabel = uilabel(runMonitorBar,'Text','Elapsed: 00:00:00', ...
+runElapsedLabel = uilabel(runMonitorBar,'Text','Run elapsed: 00:00:00', ...
     'FontWeight','bold','FontColor',navy);
 runCompileLabel = uilabel(runMonitorBar,'Text','Compile: not measured', ...
     'FontColor',muted);
 runActiveLabel = uilabel(testLogLayout,'Text','Testcase Running: —', ...
     'FontWeight','bold','FontColor',blue);
 runActiveLabel.Layout.Row = 2;
-testMessages = uitextarea(app,'Editable','off','Visible','off');
-testMessages.Value = {''};
+% Keep operation-specific diagnostics for TXT exports and progress row indices.
+buildMessages = strings(0,1);
+testMessages = strings(0,1);
 richRunLog = uihtml(testLogLayout,'HTMLSource','<div></div>');
 richRunLog.Layout.Row = 3;
-resultsGrid = uigridlayout(results, [2 1], 'RowHeight', {22, '1x'}, 'Padding', [10 6 10 10]);
-buildElapsedLabel = uilabel(resultsGrid, 'Text', 'Build elapsed: 00:00:00', ...
-    'FontWeight', 'bold', 'FontColor', navy);
-buildLogArea = uitextarea(resultsGrid, 'Editable', 'off', ...
-    'Value', {'Ready to build a harness.'});
-dividers = [workspaceDivider,heightDivider,logDivider,signalDivider];
+dividers = [workspaceDivider,heightDivider,signalDivider];
 app.WindowButtonDownFcn = @beginPaneDrag;
 paneDrag = [];
 dataViewer = testDataViewer(viewerPanel,@appendTestLog,signalsPanel);
@@ -291,7 +280,7 @@ start(restartTimer);
     end
 
     function sizes = paneSizes(index,shown)
-        leftRight = index == 1 || index == 3;
+        leftRight = index == 1;
         if ~shown
             sizes = {'1x',0,0};
             if leftRight, sizes = fliplr(sizes); end
@@ -304,17 +293,15 @@ start(restartTimer);
 
     function arrangePanes()
         withExplorer = strcmp(explorer.Visible,'on');
-        withLogs = strcmp(logSplit.Visible,'on');
+        withLogs = strcmp(testLog.Visible,'on');
         withSignals = activeCase ~= "";
         body.ColumnWidth = paneSizes(1,withExplorer);
         body.RowHeight = paneSizes(2,withLogs);
-        logSplit.ColumnWidth = paneSizes(3,true);
-        explorer.RowHeight = paneSizes(4,withSignals);
+        explorer.RowHeight = paneSizes(3,withSignals);
         signalsPanel.Visible = withSignals;
         dividers(1).Visible = withExplorer;
         dividers(2).Visible = withLogs;
-        dividers(3).Visible = withLogs;
-        dividers(4).Visible = withExplorer && withSignals;
+        dividers(3).Visible = withExplorer && withSignals;
     end
 
     function beginPaneDrag(~,~)
@@ -326,9 +313,9 @@ start(restartTimer);
             offset = pt - rect(1:2);
             if any(offset < 0) || any(offset > rect(3:4)), continue; end
             % Figure coordinates increase rightwards and upwards.
-            dim = 1 + ismember(k,[2 4]);
-            first = {testcases,results,results,signalsPanel};
-            second = {viewerPanel,viewerPanel,testLog,testcases};
+            dim = 1 + (k > 1);
+            first = {testcases,testLog,signalsPanel};
+            second = {viewerPanel,viewerPanel,testcases};
             extent = first{k}.Position(dim+2);
             total = extent + second{k}.Position(dim+2);
             if total <= 0, return; end
@@ -347,15 +334,14 @@ start(restartTimer);
     function movePaneDrag(~,~)
         if isempty(paneDrag), return; end
         d = paneDrag;
-        minimum = [210 340; 115 220; 190 245; 110 100];
+        minimum = [210 340; 115 220; 110 100];
         limits = min(minimum(d.index,:),0.45*d.total);
         pixels = d.extent + app.CurrentPoint(d.dim) - d.start;
         paneShares(d.index) = max(limits(1),min(d.total-limits(2),pixels)) / d.total;
         switch d.index
             case 1, body.ColumnWidth = paneSizes(1,true);
             case 2, body.RowHeight = paneSizes(2,true);
-            case 3, logSplit.ColumnWidth = paneSizes(3,true);
-            case 4, explorer.RowHeight = paneSizes(4,true);
+            case 3, explorer.RowHeight = paneSizes(3,true);
         end
     end
 
@@ -380,11 +366,11 @@ start(restartTimer);
     end
 
     function toggleLog(~,~)
-        if strcmp(logSplit.Visible,'on')
-            logSplit.Visible = 'off';
+        if strcmp(testLog.Visible,'on')
+            testLog.Visible = 'off';
             logToggle.Text = 'Show Execution Log';
         else
-            logSplit.Visible = 'on';
+            testLog.Visible = 'on';
             logToggle.Text = 'Hide Execution Log';
         end
         arrangePanes();
@@ -545,13 +531,14 @@ start(restartTimer);
         testcaseList.Data = emptyTestcaseTable();
         renderRunTestcaseRows();
         stopRunMonitor();
-        runStatusLabel.Text = 'Status: Ready';
+        runStatusLabel.Text = 'Run status: Ready';
         buildElapsedLabel.Text = 'Build elapsed: 00:00:00';
-        runElapsedLabel.Text = 'Elapsed: 00:00:00';
+        runElapsedLabel.Text = 'Run elapsed: 00:00:00';
         runCompileLabel.Text = 'Compile: not measured';
         runMonitorStarted = [];
         runMonitorHarness = '';
-        testMessages.Value = {''};
+        buildMessages = strings(0,1);
+        testMessages = strings(0,1);
         runActiveLabel.Text = 'Testcase Running: —';
         renderRunLog();
         options = struct('FastRestart',false,'Mode','Normal','Coverage',false, ...
@@ -586,7 +573,6 @@ start(restartTimer);
             data.TestCaseFiles, 'UniformOutput', false), false);
         setExcelFiles(data.CommonFiles, true);
         statusLabel.Text = 'Ready';
-        buildLogArea.Value = {'Ready to build a harness.'};
         projectLabel.Text = 'No project open';
         if ~isempty(root)
             [~, projectName] = fileparts(projectFile);
@@ -824,7 +810,7 @@ start(restartTimer);
             testcaseCount.Text = sprintf('%d imported test case(s)', numel(current));
             duplicateNames = unique(names(arrayfun(@(j) nnz(strcmpi(names,names(j)))>1, 1:numel(names))));
             if ~isempty(duplicateNames)
-                testcaseCount.Text = 'Duplicate testcase names. See Build Log.';
+                testcaseCount.Text = 'Duplicate testcase names. See Execution Log.';
                 appendLog("Duplicate testcase names: " + strjoin(duplicateNames,', '));
             end
             refreshSelectAllButtons();
@@ -860,9 +846,9 @@ start(restartTimer);
             end
             harnessFile = string(savedHarnessFile());
             if harnessFile == "" || ~isfile(harnessFile)
-                buildLogArea.Value = {'Reload Testcase Successful'; ...
+                setBuildMessages({'Reload Testcase Successful'; ...
                     sprintf('Excel testcase(s) displayed: %d',count); ...
-                    'No harness exists yet: MAT unchanged. Use Build Harness first.'};
+                    'No harness exists yet: MAT unchanged. Use Build Harness first.'});
                 statusLabel.Text = 'Excel testcase list refreshed';
                 finishProgress(true,'Excel preview updated; no harness MAT yet');
                 return
@@ -873,13 +859,13 @@ start(restartTimer);
         catch failure
             if strcmp(failure.identifier,'BusHarnessApp:Cancelled')
                 finishProgress(false,'Cancelled');
-                buildLogArea.Value = {'Reload Testcase Cancelled'};
+                setBuildMessages({'Reload Testcase Cancelled'});
                 statusLabel.Text = 'Reload Testcase cancelled';
                 return
             end
             failedStage = string(progressText.Text);
             finishProgress(false,'Reload Testcase failed');
-            buildLogArea.Value = {'Reload Testcase Failed'};
+            setBuildMessages({'Reload Testcase Failed'});
             appendLog(failedStage);
             appendLog(buildFailureLines(failure, 'Error'));
             statusLabel.Text = 'Reload Testcase failed';
@@ -1058,7 +1044,12 @@ start(restartTimer);
 
     function appendLog(lines)
         lines = regexprep(string(lines),'(?i)<a\s+[^>]*>(.*?)</a>','$1');
-        buildLogArea.Value = [string(buildLogArea.Value(:)); lines(:)];
+        setBuildMessages([buildMessages; lines(:)]);
+    end
+
+    function setBuildMessages(messages)
+        buildMessages = string(messages(:));
+        renderRunLog(true);
     end
 
     function processHarness(reload, updateAll)
@@ -1069,7 +1060,7 @@ start(restartTimer);
         if busy && ~fromPreview
             return
         end
-        % Reset Build Log for each button press; no paths/version/debug text.
+        % Reset harness messages for each button press; no paths/version/debug text.
         if reload
             operation = "Reload Testcase";
         elseif updateAll
@@ -1077,7 +1068,7 @@ start(restartTimer);
         else
             operation = "Build Harness";
         end
-        buildLogArea.Value = {char(operation + " in progress...")};
+        setBuildMessages({char(operation + " in progress...")});
         if ~fromPreview
             setBusy(true);
             cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
@@ -1177,26 +1168,26 @@ start(restartTimer);
                 writeProject(projectFile, project);
             end
             if reload
-                buildLogArea.Value = {'Reload Testcase Successful'; ...
+                setBuildMessages({'Reload Testcase Successful'; ...
                     sprintf('MAT scenarios updated: %d', total); ...
                     'Harness model: unchanged'; ...
                     'Fast Restart setting: unchanged'; ...
                     ['SimulationStatus at reload: ' char(info.SimulationStatusAtReload)]; ...
                     'MAT values verified on disk. Signal Editor runtime cache not verified.'; ...
-                    'Check the next Run Test output to confirm the updated Value is used.'};
+                    'Check the next Run Test output to confirm the updated Value is used.'});
                 addedExcel = excelNames(~ismember(excelNames,selected));
                 if ~isempty(addedExcel)
-                    buildLogArea.Value = [buildLogArea.Value; ...
-                        {sprintf('%d new Excel testcase(s) not imported into MAT. Use Load Testcase to Harness.',numel(addedExcel))}];
+                    appendLog( ...
+                        {sprintf('%d new Excel testcase(s) not imported into MAT. Use Load Testcase to Harness.',numel(addedExcel))});
                 end
             elseif updateAll
-                buildLogArea.Value = {'Load Testcase to Harness Successful'; ...
+                setBuildMessages({'Load Testcase to Harness Successful'; ...
                     sprintf('Updated Signal Editor and Test Assessment with %d testcase(s)',total); ...
-                    'Use Build Test to refresh Test Manager iterations.'};
+                    'Use Build Test to refresh Test Manager iterations.'});
             else
-                buildLogArea.Value = {'Build Harness Successful'; ...
+                setBuildMessages({'Build Harness Successful'; ...
                     char(sprintf('Testcase import successful: %d', total)); ...
-                    'Testcase import fail: 0'};
+                    'Testcase import fail: 0'});
                 if ~isempty(info.FastRestartDisabled)
                     appendLog("Fast Restart disabled before rebuild: " + strjoin(info.FastRestartDisabled,", "));
                 end
@@ -1205,8 +1196,8 @@ start(restartTimer);
             if reload && isfield(info,'AddedScenarios') && ~isempty(info.AddedScenarios)
                 % New MAT scenarios need corresponding Test Manager iterations.
                 % Do not silently run old iterations with an updated MAT list.
-                buildLogArea.Value = [buildLogArea.Value; ...
-                    {'New scenario added. Use Build Test to update iterations.'}];
+                appendLog( ...
+                    {'New scenario added. Use Build Test to update iterations.'});
             end
             readTestcaseNames();
             % Test results/plots refer to the previous MAT data and become
@@ -1242,7 +1233,7 @@ start(restartTimer);
             end
             if strcmp(failure.identifier,'BusHarnessApp:Cancelled') && isempty(failure.cause)
                 finishProgress(false,'Cancelled');
-                buildLogArea.Value = {char(operation + " Cancelled")};
+                setBuildMessages({char(operation + " Cancelled")});
                 statusLabel.Text = char(operation + " cancelled");
                 return
             end
@@ -1250,13 +1241,13 @@ start(restartTimer);
             % Current implementation imports the selected testcases as one
             % atomic batch. On failure it does not claim partial successes.
             if reload
-                buildLogArea.Value = {'Reload Testcase Failed'; ...
+                setBuildMessages({'Reload Testcase Failed'; ...
                     'MAT update successful: 0'; ...
-                    char(sprintf('MAT update fail: %d', total))};
+                    char(sprintf('MAT update fail: %d', total))});
             else
-                buildLogArea.Value = {char(operation + " Failed"); ...
+                setBuildMessages({char(operation + " Failed"); ...
                     'Testcase import successful: 0'; ...
-                    char(sprintf('Testcase import fail: %d', total))};
+                    char(sprintf('Testcase import fail: %d', total))});
             end
             statusLabel.Text = char(operation + " failed");
             appendLog(failedStage);
@@ -1356,13 +1347,13 @@ start(restartTimer);
                     'DefaultOption', 2, 'CancelOption', 2, 'Icon', 'warning');
                 if ~strcmp(choice, 'Replace')
                     finishProgress(false,'Cancelled — existing Test Manager file unchanged');
-                    testMessages.Value = {'Build Test Cancelled'; ...
+                    testMessages = {'Build Test Cancelled'; ...
                         'Existing Test Manager file was not changed.'};
                     renderRunLog();
                     return
                 end
             end
-            testMessages.Value = {'Building Test Manager file...'};
+            testMessages = {'Building Test Manager file...'};
             renderRunLog();
             drawnow;
             % Build outside the project so a failed build cannot damage the
@@ -1457,7 +1448,7 @@ start(restartTimer);
                 end
             end
             finishProgress(true,'Test Manager file created');
-            testMessages.Value = { ...
+            testMessages = { ...
                 'Build Test Successful'; ...
                 sprintf('Test iterations created: %d', numel(scenarios))};
             renderRunLog();
@@ -1471,7 +1462,7 @@ start(restartTimer);
             end
             if strcmp(failure.identifier,'BusHarnessApp:Cancelled') && isempty(failure.cause)
                 finishProgress(false,'Cancelled');
-                testMessages.Value = {'Build Test Cancelled'};
+                testMessages = {'Build Test Cancelled'};
                 renderRunLog();
             else
                 finishProgress(false,'Build Test failed: ' + string(stage));
@@ -1506,7 +1497,7 @@ start(restartTimer);
                     lines{end+1} = ['Restore warning: ' strjoin(restorationErrors, '; ')];
                     lines{end+1} = ['Backup folder: ' backupFolder];
                 end
-                testMessages.Value = lines;
+                testMessages = lines;
                 renderRunLog();
             end
         end
@@ -1542,11 +1533,11 @@ start(restartTimer);
         cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
         reportResult = [];
         updateReportButton();
-        testMessages.Value = {sprintf('Preparing iterations (Integration verify: %s)...',integrationVerify.Value)};
+        testMessages = {sprintf('Preparing iterations (Integration verify: %s)...',integrationVerify.Value)};
         runActiveLabel.Text = 'Testcase Running: —';
         renderRunLog();
-        runStatusLabel.Text = 'Status: Preparing';
-        runElapsedLabel.Text = 'Elapsed: 00:00:00';
+        runStatusLabel.Text = 'Run status: Preparing';
+        runElapsedLabel.Text = 'Run elapsed: 00:00:00';
         runCompileLabel.Text = 'Compile: not measured';
         runConfirmedCompileCount = NaN;
         runMonitorStarted = tic;
@@ -1667,7 +1658,7 @@ start(restartTimer);
             else
                 runActiveLabel.Text = char("Testcase Running: " + singleCase);
             end
-            progressRow = numel(testMessages.Value);
+            progressRow = numel(testMessages);
             drawnow;
             setRunStatus('Running');
             stepProgress(40,'Running Test Manager (duration not measurable by API)');
@@ -1843,7 +1834,7 @@ start(restartTimer);
             runDiagnostics = [runDiagnostics; stopDiagnosticCapture()];
             if strcmp(failure.identifier,'BusHarnessApp:Cancelled') && isempty(failure.cause)
                 stopRunMonitor();
-                testMessages.Value = {'Run Test Cancelled'};
+                testMessages = {'Run Test Cancelled'};
                 runActiveLabel.Text = 'Testcase Running: Cancelled';
                 setRunStatus('Cancelled');
                 renderRunLog();
@@ -1887,14 +1878,14 @@ start(restartTimer);
         context = ["Harness: " + string(project.HarnessFile); ...
             "Test Manager file: " + string(project.TestManagerFile); ...
             "Integration verify: " + string(integrationVerify.Value)];
-        saveOperationErrorLog("Run Test",testMessages.Value,@appendTestLog,context,selected);
+        saveOperationErrorLog("Run Test",testMessages,@appendTestLog,context,selected);
     end
 
     function saveHarnessErrorLog(operation,selected)
         context = ["Model: " + string(modelPath); ...
             "Testcase workbook: " + string(excelPaths(:)); ...
             "Common workbook: " + string(commonPaths(:))];
-        saveOperationErrorLog(operation,buildLogArea.Value,@appendLog,context,selected);
+        saveOperationErrorLog(operation,buildMessages,@appendLog,context,selected);
     end
 
     function saveOperationErrorLog(operation,logText,append,context,selected)
@@ -1942,10 +1933,20 @@ start(restartTimer);
         end
     end
 
-    function renderRunLog()
+    function renderRunLog(buildFirst)
         % Render escaped text, bold individual outcome lines in the same log.
         if ~isgraphics(richRunLog), return; end
-        lines = string(testMessages.Value(:));
+        if nargin < 1, buildFirst = false; end
+        build = buildMessages;
+        run = string(testMessages(:));
+        if ~isempty(build), build = ["[Harness]"; build]; end
+        if ~isempty(run), run = ["[Test]"; run]; end
+        if buildFirst
+            lines = [build; run];
+        else
+            lines = [run; build];
+        end
+        if isempty(lines), lines = "Ready."; end
         paragraphs = strings(numel(lines),1);
         for ii = 1:numel(lines)
             value = char(lines(ii));
@@ -1954,7 +1955,9 @@ start(restartTimer);
             safe = strrep(safe,'>','&gt;');
             safe = strrep(safe,'"','&quot;');
             trimmed = strtrim(value);
-            if ~isempty(regexp(trimmed,'^.+:\s+(Passed|Failed|Pass|Fail)$','once'))
+            if any(strcmp(trimmed,{'[Harness]','[Test]'}))
+                paragraphs(ii) = "<div style='font-weight:700;color:#174d83'>" + string(safe) + "</div>";
+            elseif ~isempty(regexp(trimmed,'^.+:\s+(Passed|Failed|Pass|Fail)$','once'))
                 if ~isempty(regexp(trimmed,':\s+(Passed|Pass)$','once'))
                     color = '#16743a';
                 else
@@ -1968,12 +1971,12 @@ start(restartTimer);
         end
         richRunLog.HTMLSource = "<div style='font:12px Consolas,monospace;" + ...
             "white-space:pre-wrap;overflow-wrap:anywhere;padding:4px;" + ...
-            "line-height:1.45'>" + join(paragraphs,newline) + "</div>";
+            "line-height:1.45'>" + join(paragraphs,"") + "</div>";
     end
 
     function setRunStatus(status)
         if ~isgraphics(app), return; end
-        runStatusLabel.Text = 'Status: ' + string(status);
+        runStatusLabel.Text = 'Run status: ' + string(status);
         switch lower(string(status))
             case {"error","failed","completed with failures"}
                 runStatusLabel.FontColor = [0.8 0.17 0.15];
@@ -2003,7 +2006,7 @@ start(restartTimer);
     function updateRunMonitor()
         if ~runMonitorRunning || ~isgraphics(app), return; end
         if ~isempty(runMonitorStarted)
-            runElapsedLabel.Text = sprintf('Elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)));
+            runElapsedLabel.Text = sprintf('Run elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)));
         end
         try
             [~,name] = fileparts(runMonitorHarness);
@@ -2017,7 +2020,7 @@ start(restartTimer);
             if ~strcmpi(state,runMonitorLastState)
                 runMonitorLastState = state;
                 % State transitions still drive status/compile tracking,
-                % but frequent Fast Restart transitions stay out of Run Log.
+                % but frequent Fast Restart transitions stay out of Execution Log.
                 switch lower(state)
                     case {'initializing','compiling'}
                         setRunStatus('Compiling / ' + string(state));
@@ -2061,7 +2064,7 @@ start(restartTimer);
             runMonitorTimer = [];
         end
         if ~isempty(runMonitorStarted) && isgraphics(app)
-            runElapsedLabel.Text = sprintf('Elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)));
+            runElapsedLabel.Text = sprintf('Run elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)));
         end
     end
 
@@ -2454,16 +2457,16 @@ start(restartTimer);
     function appendTestLog(line)
         lines = string(line);
         lines = regexprep(lines,'(?i)<a\s+[^>]*>(.*?)</a>','$1');
-        testMessages.Value = [string(testMessages.Value(:)); lines(:)];
+        testMessages = [string(testMessages(:)); lines(:)];
         renderRunLog();
     end
 
     function updateTestLogLine(rowIndex, line)
-        % Keep Run Test text local; do not overwrite the Setting Build Log handle.
-        logLines = string(testMessages.Value(:));
+        % Progress indices refer only to the current test operation.
+        logLines = string(testMessages(:));
         if rowIndex >= 1 && rowIndex <= numel(logLines)
             logLines(rowIndex) = string(line);
-            testMessages.Value = logLines;
+            testMessages = logLines;
             renderRunLog();
         end
     end
@@ -2531,7 +2534,7 @@ start(restartTimer);
         if ~progressActive, return; end
         progressActive = false;
         setCancellable(false);
-        if ~succeeded && strcmp(logSplit.Visible,'off'), toggleLog([],[]); end
+        if ~succeeded && strcmp(testLog.Visible,'off'), toggleLog([],[]); end
         if succeeded
             stepProgress(100,description);
         else

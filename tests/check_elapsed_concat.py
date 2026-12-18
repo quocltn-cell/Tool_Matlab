@@ -2,8 +2,8 @@
 from pathlib import Path
 src = (Path(__file__).resolve().parents[1] / 'BusHarnessApp.m').read_text()
 expected = (
-    "sprintf('Elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)))",
-    "sprintf('Run elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)))",
+    "runElapsedLabel.Text = sprintf('Run elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)))",
+    "appendTestLog(sprintf('Run elapsed: %s',formatElapsedHMS(toc(runMonitorStarted)))",
     "sprintf('Run elapsed before error: %s',formatElapsedHMS(toc(runMonitorStarted)))",
 )
 assert src.count(expected[0]) == 2, 'Live timer and final stop must both use sprintf'

@@ -26,5 +26,5 @@ assert "captureCommandDiagnostics(@generateHarness)" in build
 assert "rethrow(buildFailure)" in build
 assert "saveHarnessErrorLog(operation,selected);" in build
 assert 'saveHarnessErrorLog("Reload Testcase",strings(0,1));' in app
-assert 'saveOperationErrorLog(operation,buildLogArea.Value,@appendLog,context,selected);' in app
+assert 'saveOperationErrorLog(operation,buildMessages,@appendLog,context,selected);' in app
 print("PASS: Run Test keeps exception and diagnostic output and saves failed run logs")

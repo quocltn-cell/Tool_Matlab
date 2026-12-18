@@ -4,8 +4,8 @@ s = (Path(__file__).resolve().parents[1]/'BusHarnessApp.m').read_text(encoding='
 assert "uitabgroup" not in s
 assert "settings = uifigure" in s and "showSettings" in s
 assert "explorer = uigridlayout(body" in s
-assert "testLog = uipanel(logSplit" in s
-assert "results = uipanel(logSplit" in s
+assert "testLog = uipanel(body,'Title','Execution Log'" in s
+assert "buildLogArea" not in s and s.count("uihtml(testLogLayout") == 1
 for old in ('logSplitSlider', 'splitHeightLabel', 'resizeRunLog', "'Log height'"):
     assert old not in s, old
 assert "richRunLog = uihtml(testLogLayout" in s

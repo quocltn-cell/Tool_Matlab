@@ -20,7 +20,7 @@ assert "finishProgress(false,'Run Test failed')" in s
 assert "finishProgress(true,'Run Test finished')" in s
 assert "finishProgress(false,'Report export failed')" in s
 assert "finishProgress(false,'Cancelled — existing Test Manager file unchanged')" in s
-assert "runElapsedLabel.Text = 'Elapsed: 00:00:00'" in s
+assert "runElapsedLabel.Text = 'Run elapsed: 00:00:00'" in s
 assert "formatElapsedHMS(toc(runMonitorStarted))" in s
 assert "sprintf('Elapsed: %.0f s'" not in s
 assert "whole = floor(double(secondsElapsed));" in fmt
