@@ -3,8 +3,8 @@ Run: python tests/check_zoom_controls.py
 """
 from pathlib import Path
 s = (Path(__file__).resolve().parents[1] / 'testDataViewer.m').read_text()
-assert 'uitabgroup' not in s and s.count('uislider(') == 1
-assert "rightGrid = uigridlayout(right,[6 1]" in s
+assert s.count('uitabgroup(signalHost)') == 1 and s.count('uislider(') == 1
+assert "rightGrid = uigridlayout(parent,[5 1]" in s
 for control in ('Zoom In','Zoom Time','Zoom Y',
                 'Fit [ ]','Fit X','Fit Y'):
     assert "'" + control + "'" in s, control

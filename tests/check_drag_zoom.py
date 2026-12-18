@@ -15,7 +15,7 @@ for snippet in ('function startZoomDrag(ax)', 'function moveZoomDrag(varargin)',
                 'ylim(ax,sort([startPoint(2),point(2)]))',
                 "strcmp(key,'space')", "strcmp(key,'t')", "strcmp(key,'y')"):
     assert snippet in s, snippet
-assert 'uitabgroup' not in s and s.count('uislider(') == 1
+assert s.count('uitabgroup(signalHost)') == 1 and s.count('uislider(') == 1
 assert "priorKeyHandler = viewerFigure.WindowKeyPressFcn" in s
 assert "trace.ButtonDownFcn = @(~,~) clickAxis([],ax);" in s
 assert 'refreshZoomCursors();' in s

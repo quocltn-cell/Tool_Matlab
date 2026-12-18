@@ -4,8 +4,8 @@ root = Path(__file__).resolve().parents[1]
 s = (root/'BusHarnessApp.m').read_text(encoding='utf-8')
 fmt = (root/'formatElapsedHMS.m').read_text(encoding='utf-8')
 assert "layout = uigridlayout(app, [4 1]);" in s
-assert "layout.RowHeight = {66, 0, '1x', 42};" in s
-assert "layout.RowHeight = {66, '1x', 0, 42};" in s
+assert "layout.RowHeight = {48,'1x',60,28};" in s
+assert "body.RowHeight = {'1x',195}" in s
 assert "progressPanel.Layout.Row = 4;" in s
 assert "progressBar = uigauge(progressLayout,'linear'" in s
 assert "'Limits',[0 100],'Value',0" in s
@@ -26,7 +26,7 @@ assert "sprintf('Elapsed: %.0f s'" not in s
 assert "whole = floor(double(secondsElapsed));" in fmt
 assert "text = sprintf('%02d:%02d:%02d',hours,minutes,secondsPart);" in fmt
 assert "settingCancelButton = uibutton(actions, 'Text', 'Cancel'" in s
-assert "runCancelButton = uibutton(testActions, 'Text', 'Cancel'" in s
+assert "runCancelButton = uibutton(headerGrid, 'Text', 'Stop'" in s
 assert "formatElapsedHMS(toc(buildClock))" in s
 assert "onCleanup(@stopBuildClock)" in s
 assert "error('BusHarnessApp:Cancelled','Operation cancelled.')" in s

@@ -33,6 +33,7 @@ excelPaths = {};
 excelCases = struct('Name', {}, 'Rows', {}, 'DurationMs', {}, 'FirstRow', {}, 'LastRow', {});
 commonPaths = {};
 treeRevision = 0;
+activeCase = "";
 runCatalog = struct('File',{},'Sheet',{},'Name',{});
 runVerdicts = strings(0,1);
 pendingCatalog = struct('Kind',{},'File',{},'Sheet',{},'Name',{});
@@ -41,43 +42,42 @@ project = emptyProject();
 pinSupported = ~verLessThan('matlab','9.10'); % uifigure always-on-top since R2021a.
 windowStyle = 'normal';
 if pinSupported, windowStyle = 'alwaysontop'; end
-app = uifigure('Name', 'Simulink Testing', 'WindowStyle', windowStyle, ...
-    'Position', [110 110 1060 740], 'Color', paper, ...
+app = uifigure('Name', 'Simulink Test Tool', 'WindowStyle', windowStyle, ...
+    'Position', [35 40 1180 695], 'Color', paper, ...
     'CloseRequestFcn', @closeApp);
 layout = uigridlayout(app, [4 1]);
-layout.RowHeight = {66, 0, '1x', 42};
-layout.Padding = [18 14 18 14];
-layout.RowSpacing = 0;
+layout.RowHeight = {48,'1x',60,28};
+layout.Padding = [8 6 8 6];
+layout.RowSpacing = 5;
 layout.BackgroundColor = paper;
-
-header = uipanel(layout, 'BackgroundColor', navy, 'BorderType', 'none');
-headerGrid = uigridlayout(header, [1 3], 'ColumnWidth', {128, '1x', 116}, ...
-    'Padding', [12 10 16 10], 'ColumnSpacing', 16, ...
-    'BackgroundColor', navy);
-menuButton = uibutton(headerGrid, 'Text', char("MENU  " + string(char(9662))), ...
-    'FontSize', 17, 'FontWeight', 'bold', 'BackgroundColor', [0.16 0.39 0.69], ...
-    'FontColor', [1 1 1], 'Tooltip', 'Show project commands', ...
-    'ButtonPushedFcn', @showMenu);
-uilabel(headerGrid, 'Text', 'Simulink Test Tool', ...
-    'FontSize', 21, 'FontWeight', 'bold', 'FontColor', [1 1 1]);
-pinCheckbox = uicheckbox(headerGrid, 'Text', 'Always on top', ...
-    'Value', pinSupported, 'Enable', matlab.lang.OnOffSwitchState(pinSupported), ...
-    'FontColor', [1 1 1], 'Tooltip', 'Keep this tool above other windows', ...
-    'ValueChangedFcn', @(~, ~) applyWindowPin());
-if ~pinSupported
-    pinCheckbox.Tooltip = 'Always on top requires MATLAB R2021a or later';
-end
-
-tabs = uitabgroup(layout, 'Visible', 'off');
-tabs.Layout.Row = 2;
-settingTab = uitab(tabs, 'Title', 'Setting');
-testTab = uitab(tabs, 'Title', 'Run Test');
-dataTab = uitab(tabs, 'Title', 'Data');
-dataViewer = testDataViewer(dataTab, @appendTestLog);
-workspace = uigridlayout(settingTab, [4 1], 'RowHeight', {35, 235, '1x', 42}, ...
-    'Padding', [0 10 0 0], 'RowSpacing', 10, 'BackgroundColor', paper);
-projectLabel = uilabel(workspace, 'Text', 'No project open', 'FontColor', muted);
-
+headerGrid = uigridlayout(layout,[1 5],'ColumnWidth',{190,'1x',130,75,46}, ...
+    'Padding',[8 5 6 5],'BackgroundColor',[1 1 1]);
+uilabel(headerGrid,'Text','Simulink Test Tool','FontSize',19,'FontWeight','bold','FontColor',navy);
+projectTitle = uilabel(headerGrid,'Text','Open Settings (…) to create or open a project','FontColor',muted);
+runTestButton = uibutton(headerGrid, 'Text', 'Run Selected', 'Enable', 'off', ...
+    'BackgroundColor', blue, 'FontColor', [1 1 1], 'FontWeight', 'bold', ...
+    'ButtonPushedFcn', @runSelectedTests);
+runCancelButton = uibutton(headerGrid, 'Text', 'Stop', 'Enable', 'off', ...
+    'ButtonPushedFcn', @requestCancel);
+menuButton = uibutton(headerGrid,'Text','…','FontSize',20,'Tooltip','Settings and project commands', ...
+    'ButtonPushedFcn',@showSettings);
+body = uigridlayout(layout,[2 2],'ColumnWidth',{'1x','2x'},'RowHeight',{'1x',0}, ...
+    'Padding',[0 0 0 0],'ColumnSpacing',6,'RowSpacing',0);
+explorer = uigridlayout(body,[2 1],'RowHeight',{'1x',200},'Padding',[0 0 0 0],'RowSpacing',5);
+viewerPanel = uipanel(body,'Title','Test Viewer','FontWeight','bold');
+logSplit = uigridlayout(body,[1 2],'Padding',[0 4 0 0],'Visible','off');
+logSplit.Layout.Row = 2;
+logSplit.Layout.Column = [1 2];
+settings = uifigure('Name','Settings','Visible','off','Position',[95 45 935 655], ...
+    'Color',paper,'CloseRequestFcn',@hideSettings);
+app.DeleteFcn = @(~,~) delete(settings);
+workspace = uigridlayout(settings,[4 1],'RowHeight',{34,248,'1x',36},'BackgroundColor',paper);
+projectGrid = uigridlayout(workspace,[1 5],'ColumnWidth',{'1x',112,112,112,112},'Padding',[0 0 0 0]);
+projectLabel = uilabel(projectGrid, 'Text', 'No project open', 'FontColor', muted);
+addProjectCommand('New Project', @newProject, 'on');
+addProjectCommand('Open Project', @openProject, 'on');
+saveProjectItem = addProjectCommand('Save Project', @saveProject, 'off');
+closeProjectItem = addProjectCommand('Close Project', @closeProject, 'off');
 uipanelFiles = uipanel(workspace, 'Title', 'Model and Test Data', 'FontWeight', 'bold');
 fileGrid = uigridlayout(uipanelFiles, [3 4], 'ColumnWidth', {130, '1x', 102, 102}, ...
     'RowHeight', {26, 90, 90}, 'Padding', [12 7 12 7], 'RowSpacing', 5);
@@ -90,9 +90,8 @@ openModelButton = uibutton(fileGrid, 'Text', 'Open Model', 'Tooltip', 'Open the 
 [excelList, openTestCaseButton] = workbookControls(2, 'Test Case Excel Files', 'Test Case', false);
 [commonList, openCommonButton] = workbookControls(3, 'Test Common Files', 'Test Common', true);
 
-logSplit = uigridlayout(workspace, [1 2], 'ColumnWidth', {'1x', '1x'}, ...
-    'Padding', [0 0 0 0], 'ColumnSpacing', 10, 'BackgroundColor', paper);
-pendingPanel = uipanel(logSplit, 'Title', 'testcase load', ...
+configGrid = uigridlayout(workspace,[1 2],'ColumnWidth',{'1x','1x'},'Padding',[0 0 0 0]);
+pendingPanel = uipanel(configGrid, 'Title', 'Select testcases for Build Harness', ...
     'FontWeight', 'bold');
 pendingGrid = uigridlayout(pendingPanel, [2 1], 'RowHeight', {28, '1x'}, ...
     'Padding', [10 6 10 8], 'RowSpacing', 4);
@@ -107,103 +106,7 @@ pendingList = uitable(pendingGrid, 'Data', emptyTestcaseTable(), ...
     'ColumnWidth', {65, 'auto'}, 'RowName', {}, ...
     'CellEditCallback', @pendingSelectionChanged);
 
-results = uipanel(logSplit, 'Title', 'Build Log' , 'FontWeight', 'bold');
-resultsGrid = uigridlayout(results, [2 1], 'RowHeight', {22, '1x'}, 'Padding', [10 6 10 10]);
-buildElapsedLabel = uilabel(resultsGrid, 'Text', 'Build elapsed: 00:00:00', ...
-    'FontWeight', 'bold', 'FontColor', navy);
-buildLogArea = uitextarea(resultsGrid, 'Editable', 'off', ...
-    'Value', {'Ready to build a harness.'});
-
-actions = uigridlayout(workspace, [1 6], ...
-    'ColumnWidth', {'1x', 126, 131, 194, 125, 80}, ...
-    'Padding', [0 0 0 0], 'ColumnSpacing', 8, 'BackgroundColor', paper);
-statusLabel = uilabel(actions, 'Text', 'Ready', 'FontColor', muted);
-openButton = uibutton(actions, 'Text', 'Open Harness', ...
-    'Tooltip', 'Open the latest harness, or choose an existing harness file', ...
-    'ButtonPushedFcn', @openHarness);
-refreshExcelButton = uibutton(actions, 'Text', 'Reload Testcase', ...
-    'Tooltip', 'Refresh Excel testcases and automatically update compatible scenarios in the Signal Editor MAT', ...
-    'ButtonPushedFcn', @reloadExcelPreview);
-reloadButton = uibutton(actions, 'Text', 'Load Testcase to Harness', 'Enable', 'off', ...
-    'Tooltip', 'Update testcase signals, model ports and Test Assessment in the current harness', ...
-    'ButtonPushedFcn', @loadTestcaseToHarness);
-buildButton = uibutton(actions, 'Text', 'Build Harness', 'BackgroundColor', blue, ...
-    'FontColor', [1 1 1], 'FontWeight', 'bold', 'ButtonPushedFcn', @(~, ~) processHarness(false));
-settingCancelButton = uibutton(actions, 'Text', 'Cancel', 'Enable', 'off', ...
-    'ButtonPushedFcn', @requestCancel);
-settingCancelButton.Layout.Column = 6;
-
-welcome = uigridlayout(layout, [3 5], 'RowHeight', {'1x', 44, '1x'}, ...
-    'ColumnWidth', {'1x', 166, 32, 174, '1x'}, 'ColumnSpacing', 0, ...
-    'Padding', [0 0 0 0], 'BackgroundColor', paper);
-welcome.Layout.Row = 3;
-newWelcome = uibutton(welcome, 'Text', 'New Project', 'FontSize', 21, ...
-    'FontWeight', 'bold', 'FontColor', navy, 'BackgroundColor', paper, ...
-    'ButtonPushedFcn', @(button, event) runWelcomeAction(button, event, @newProject));
-newWelcome.Layout.Row = 2;
-newWelcome.Layout.Column = 2;
-separator = uilabel(welcome, 'Text', 'or', 'HorizontalAlignment', 'center', ...
-    'FontSize', 18, 'FontColor', muted);
-separator.Layout.Row = 2;
-separator.Layout.Column = 3;
-openWelcome = uibutton(welcome, 'Text', 'Open Project', 'FontSize', 21, ...
-    'FontWeight', 'bold', 'FontColor', navy, 'BackgroundColor', paper, ...
-    'ButtonPushedFcn', @(button, event) runWelcomeAction(button, event, @openProject));
-openWelcome.Layout.Row = 2;
-openWelcome.Layout.Column = 4;
-testLayout = uigridlayout(testTab, [4 3], ...
-    'RowHeight', {30, '1x', 8, '1x'}, 'ColumnWidth', {'3x', 8, '2x'}, ...
-    'Padding', [12 12 12 12], 'RowSpacing', 10, 'BackgroundColor', paper);
-testActions = uigridlayout(testLayout, [1 5], ...
-    'ColumnWidth', {94, 94, 0, 80, '1x'}, 'Padding', [0 0 0 0], ...
-    'ColumnSpacing', 6);
-testActions.Layout.Row = 1;
-testActions.Layout.Column = [1 3];
-runTestButton = uibutton(testActions, 'Text', 'Run Test', 'Enable', 'off', ...
-    'BackgroundColor', blue, 'FontColor', [1 1 1], 'FontWeight', 'bold', ...
-    'ButtonPushedFcn', @runSelectedTests);
-buildTestButton = uibutton(testActions, 'Text', 'Build Test', 'Enable', 'off', ...
-    'ButtonPushedFcn', @buildTest);
-% Hidden until the first completed Run Test in the current project.
-genReportButton = uibutton(testActions, 'Text', 'Gen Report', 'Visible', 'off', ...
-    'Enable', 'off', 'ButtonPushedFcn', @openReportDialog, ...
-    'Tooltip', 'Configure and export the latest Test Manager results to project/output');
-runCancelButton = uibutton(testActions, 'Text', 'Cancel', 'Enable', 'off', ...
-    'ButtonPushedFcn', @requestCancel);
-testcases = uipanel(testLayout, 'Title', 'Imported Test Cases', 'FontWeight', 'bold');
-testcases.Layout.Row = [2 4];
-testcases.Layout.Column = 1;
-testcaseGrid = uigridlayout(testcases, [2 1], 'RowHeight', {28, '1x'}, ...
-    'Padding', [10 6 10 10], 'RowSpacing', 5);
-testcaseToolbar = uigridlayout(testcaseGrid, [1 2], ...
-    'ColumnWidth', {'1x', 100}, 'Padding', [0 0 0 0], 'ColumnSpacing', 6);
-testcaseCount = uilabel(testcaseToolbar, 'Text', 'Select an Excel file to import test cases.', ...
-    'FontColor', muted);
-testcaseSelectAll = uibutton(testcaseToolbar, 'Text', 'Select All', 'Enable', 'off', ...
-    'ButtonPushedFcn', @(~, ~) toggleAllCases('imported'));
-% Keep logical checkbox data for Run Test and scenario mapping.
-% The HTML tree renders the same ordered rows used by Test Manager.
-testcaseList = uitable(testcaseGrid, 'Data', emptyTestcaseTable(), ...
-    'ColumnName', {'Select', 'Test Case'}, 'ColumnEditable', [true false], ...
-    'ColumnWidth', {54, 'auto'}, 'RowName', {}, 'Visible', 'off');
-testcaseList.Layout.Row = 2;
-testcaseRows = uihtml(testcaseGrid,'HTMLSource', ...
-    fullfile(fileparts(mfilename('fullpath')),'runCaseTree.html'), ...
-    'DataChangedFcn',@handleTreeAction);
-testcaseRows.Layout.Row = 2;
-% Visible separators restore the Run Test pane split. The Run Log has
-% a fixed pane size and the text area scrolls when the log grows.
-verticalSplit = uipanel(testLayout,'BorderType','none', ...
-    'BackgroundColor',[0.75 0.79 0.85]);
-verticalSplit.Layout.Row = [2 4];
-verticalSplit.Layout.Column = 2;
-horizontalSplit = uipanel(testLayout,'BorderType','none', ...
-    'BackgroundColor',[0.75 0.79 0.85]);
-horizontalSplit.Layout.Row = 3;
-horizontalSplit.Layout.Column = 3;
-runSettings = uipanel(testLayout, 'Title', 'Test Settings', 'FontWeight', 'bold');
-runSettings.Layout.Row = 2;
-runSettings.Layout.Column = 3;
+runSettings = uipanel(configGrid, 'Title', 'Test Settings', 'FontWeight', 'bold');
 runOptions = uigridlayout(runSettings, [6 1], 'RowHeight', {22, 26, 26, 26, 22, 0}, ...
     'Padding', [8 6 8 6], 'RowSpacing', 4, 'Scrollable', 'on');
 fastRestart = uicheckbox(runOptions, 'Text', 'Fast Restart mode', ...
@@ -234,9 +137,65 @@ for k = 1:numel(metricLabels)
     metricOptions(k) = uicheckbox(metricGrid, 'Text', metricLabels{k}, 'Value', k == 1);
 end
 
-testLog = uipanel(testLayout, 'Title', 'Run Log', 'FontWeight', 'bold');
-testLog.Layout.Row = 4;
-testLog.Layout.Column = 3;
+settingsFooter = uigridlayout(workspace,[1 4],'ColumnWidth',{130,'1x',100,105},'Padding',[0 0 0 0]);
+pinCheckbox = uicheckbox(settingsFooter, 'Text', 'Always on top', ...
+    'Value', pinSupported, 'Enable', matlab.lang.OnOffSwitchState(pinSupported), ...
+    'FontColor', navy, 'Tooltip', 'Keep this tool above other windows', ...
+    'ValueChangedFcn', @(~, ~) applyWindowPin());
+if ~pinSupported
+    pinCheckbox.Tooltip = 'Always on top requires MATLAB R2021a or later';
+end
+uilabel(settingsFooter,'Text','Changes apply immediately. Save writes project settings.','FontColor',muted);
+uibutton(settingsFooter,'Text','Close','ButtonPushedFcn',@hideSettings);
+saveSettings = uibutton(settingsFooter,'Text','Save','BackgroundColor',blue,'FontColor',[1 1 1], ...
+    'ButtonPushedFcn',@saveAndClose);
+footer = uigridlayout(layout,[2 1],'RowHeight',{32,23},'Padding',[0 0 0 0],'RowSpacing',4);
+actions = uigridlayout(footer,[1 7],'ColumnWidth',{110,135,190,125,100,135,'1x'}, ...
+    'Padding',[0 0 0 0],'ColumnSpacing',6);
+openButton = uibutton(actions, 'Text', 'Open Harness', ...
+    'Tooltip', 'Open the latest harness, or choose an existing harness file', ...
+    'ButtonPushedFcn', @openHarness);
+refreshExcelButton = uibutton(actions, 'Text', 'Update Testcases', ...
+    'Tooltip', 'Refresh Excel testcases and automatically update compatible scenarios in the Signal Editor MAT', ...
+    'ButtonPushedFcn', @reloadExcelPreview);
+reloadButton = uibutton(actions, 'Text', 'Load Testcase to Harness', 'Enable', 'off', ...
+    'Tooltip', 'Update testcase signals, model ports and Test Assessment in the current harness', ...
+    'ButtonPushedFcn', @loadTestcaseToHarness);
+buildButton = uibutton(actions, 'Text', 'Build Harness', 'BackgroundColor', blue, ...
+    'FontColor', [1 1 1], 'FontWeight', 'bold', 'ButtonPushedFcn', @(~, ~) processHarness(false));
+buildTestButton = uibutton(actions, 'Text', 'Build Test', 'Enable', 'off', ...
+    'ButtonPushedFcn', @buildTest);
+% Hidden until the first completed Run Test in the current project.
+genReportButton = uibutton(actions, 'Text', 'Generate Report', 'Visible', 'on', ...
+    'Enable', 'off', 'ButtonPushedFcn', @openReportDialog, ...
+    'Tooltip', 'Configure and export the latest Test Manager results to project/output');
+settingCancelButton = uibutton(actions, 'Text', 'Cancel', 'Enable', 'off', ...
+    'ButtonPushedFcn', @requestCancel);
+statusBar = uigridlayout(footer,[1 3],'ColumnWidth',{'1x',122,165},'Padding',[0 0 0 0]);
+statusLabel = uilabel(statusBar,'Text','Ready','FontColor',muted);
+explorerToggle = uibutton(statusBar,'Text','Hide Explorer','ButtonPushedFcn',@toggleExplorer);
+logToggle = uibutton(statusBar,'Text','Show Execution Log','ButtonPushedFcn',@toggleLog);
+testcases = uipanel(explorer,'Title','Test Explorer','FontWeight','bold');
+testcaseGrid = uigridlayout(testcases, [2 1], 'RowHeight', {28, '1x'}, ...
+    'Padding', [10 6 10 10], 'RowSpacing', 5);
+testcaseToolbar = uigridlayout(testcaseGrid, [1 2], ...
+    'ColumnWidth', {'1x', 100}, 'Padding', [0 0 0 0], 'ColumnSpacing', 6);
+testcaseCount = uilabel(testcaseToolbar, 'Text', 'Select an Excel file to import test cases.', ...
+    'FontColor', muted);
+testcaseSelectAll = uibutton(testcaseToolbar, 'Text', 'Select All', 'Enable', 'off', ...
+    'ButtonPushedFcn', @(~, ~) toggleAllCases('imported'));
+% Keep logical checkbox data for Run Test and scenario mapping.
+% The HTML tree renders the same ordered rows used by Test Manager.
+testcaseList = uitable(app, 'Data', emptyTestcaseTable(), ...
+    'ColumnName', {'Select', 'Test Case'}, 'ColumnEditable', [true false], ...
+    'ColumnWidth', {54, 'auto'}, 'RowName', {}, 'Visible', 'off');
+testcaseRows = uihtml(testcaseGrid,'HTMLSource', ...
+    fullfile(fileparts(mfilename('fullpath')),'runCaseTree.html'), ...
+    'DataChangedFcn',@handleTreeAction);
+testcaseRows.Layout.Row = 2;
+signalsPanel = uipanel(explorer,'Title','Signals','FontWeight','bold');
+testLog = uipanel(logSplit,'Title','Run Log','FontWeight','bold');
+testLog.Layout.Column = 2;
 testLogLayout = uigridlayout(testLog,[3 1],'RowHeight',{30,24,'1x'}, ...
     'Padding',[10 6 10 10],'RowSpacing',4);
 runMonitorBar = uigridlayout(testLogLayout,[1 3], ...
@@ -255,10 +214,14 @@ testMessages = uitextarea(app,'Editable','off','Visible','off');
 testMessages.Value = {''};
 richRunLog = uihtml(testLogLayout,'HTMLSource','<div></div>');
 richRunLog.Layout.Row = 3;
-
-% Persistent application-wide task progress, visible in every tab and on
-% the welcome screen. Percent denotes completed *workflow stages*, not
-% the duration/progress of a synchronous Test Manager simulation.
+results = uipanel(logSplit, 'Title', 'Build Log' , 'FontWeight', 'bold');
+resultsGrid = uigridlayout(results, [2 1], 'RowHeight', {22, '1x'}, 'Padding', [10 6 10 10]);
+buildElapsedLabel = uilabel(resultsGrid, 'Text', 'Build elapsed: 00:00:00', ...
+    'FontWeight', 'bold', 'FontColor', navy);
+buildLogArea = uitextarea(resultsGrid, 'Editable', 'off', ...
+    'Value', {'Ready to build a harness.'});
+results.Layout.Column = 1;
+dataViewer = testDataViewer(viewerPanel,@appendTestLog,signalsPanel);
 progressPanel = uipanel(layout,'BorderType','none','BackgroundColor',paper);
 progressPanel.Layout.Row = 4;
 progressLayout = uigridlayout(progressPanel,[1 3], ...
@@ -272,95 +235,61 @@ progressBar.Tooltip = 'Completed workflow milestones, not simulation time';
 progressPercent = uilabel(progressLayout,'Text','0%', ...
     'HorizontalAlignment','right','FontColor',muted);
 
-% Create the menu panels after the main layout so they appear above it.
-menuPanel = uipanel(app, 'Visible', 'off', 'BorderType', 'none');
-projectButton = uibutton(menuPanel, 'Text', ['Project  ' char(9656)], ...
-    'BackgroundColor', paper, 'FontColor', navy, 'FontWeight', 'bold', ...
-    'ButtonPushedFcn', @showProjectMenu);
-projectPanel = uipanel(app, 'Visible', 'off', 'BorderType', 'none');
-projectGrid = uigridlayout(projectPanel, [4 1], 'RowHeight', {30, 30, 30, 30}, ...
-    'Padding', [0 0 0 0], 'RowSpacing', 0, 'BackgroundColor', paper);
-addProjectCommand('New Project', @newProject, 'on');
-addProjectCommand('Open Project', @openProject, 'on');
-saveProjectItem = addProjectCommand('Save Project', @saveProject, 'off');
-closeProjectItem = addProjectCommand('Close Project', @closeProject, 'off');
-app.WindowButtonMotionFcn = @hoverProjectMenu;
-app.WindowButtonDownFcn = @dismissOutsideMenu;
-app.SizeChangedFcn = @(~, ~) hideMenu();
 updateProjectView();
 renderRunLog();
+setBusy(false);
+dataViewer.clear();
+
+    function showSettings(~,~)
+        if busy, return; end
+        if pinSupported, app.WindowStyle = 'normal'; end
+        settings.Visible = 'on';
+        figure(settings);
+    end
+
+    function hideSettings(~,~)
+        settings.Visible = 'off';
+        applyWindowPin();
+        figure(app);
+    end
+
+    function saveAndClose(~,~)
+        if ~busy && ~isempty(projectRoot) && saveSelection(true)
+            statusLabel.Text = 'Project saved';
+            hideSettings([],[]);
+        end
+    end
+
+    function toggleExplorer(~,~)
+        if strcmp(explorer.Visible,'on')
+            explorer.Visible = 'off';
+            body.ColumnWidth = {0,'1x'};
+            explorerToggle.Text = 'Show Explorer';
+        else
+            body.ColumnWidth = {'1x','2x'};
+            explorer.Visible = 'on';
+            explorerToggle.Text = 'Hide Explorer';
+        end
+    end
+
+    function toggleLog(~,~)
+        if strcmp(logSplit.Visible,'on')
+            logSplit.Visible = 'off';
+            body.RowHeight = {'1x',0};
+            logToggle.Text = 'Show Execution Log';
+        else
+            body.RowHeight = {'1x',195};
+            logSplit.Visible = 'on';
+            logToggle.Text = 'Hide Execution Log';
+        end
+    end
 
     function updateProjectView()
         if isempty(projectRoot)
-            tabs.Visible = 'off';
-            tabs.SelectedTab = settingTab;
-            layout.RowHeight = {66, 0, '1x', 42};
-            welcome.Visible = 'on';
+            projectTitle.Text = 'Open Settings (…) to create or open a project';
         else
-            welcome.Visible = 'off';
-            layout.RowHeight = {66, '1x', 0, 42};
-            tabs.Visible = 'on';
+            projectTitle.Text = strjoin({projectLabel.Text,fileLabel(modelPath)},' / ');
         end
-    end
-
-    function runWelcomeAction(button, event, action)
-        button.FontColor = blue;
-        button.BackgroundColor = [0.86 0.91 0.98];
-        restore = onCleanup(@() resetWelcomeButton(button)); %#ok<NASGU>
-        drawnow nocallbacks;
-        action(button, event);
-    end
-
-    function resetWelcomeButton(button)
-        if isvalid(button)
-            button.FontColor = navy;
-            button.BackgroundColor = paper;
-        end
-    end
-
-    function showMenu(~, ~)
-        if strcmp(menuPanel.Visible, 'on')
-            hideMenu();
-            return
-        end
-        position = getpixelposition(menuButton, true);
-        menuHeight = 34;
-        menuPanel.Position = [position(1), position(2) - menuHeight, position(3), menuHeight];
-        projectButton.Position = [1, 1, position(3), menuHeight];
-        menuPanel.Visible = 'on';
-    end
-
-    function showProjectMenu(~, ~)
-        if strcmp(menuPanel.Visible, 'on')
-            bounds = menuPanel.Position;
-            projectPanel.Position = [bounds(1) + bounds(3), bounds(2) + bounds(4) - 120, 145, 120];
-            projectPanel.Visible = 'on';
-        end
-    end
-
-    function hoverProjectMenu(~, ~)
-        if strcmp(menuPanel.Visible, 'on') && pointerInside(menuPanel.Position)
-            showProjectMenu([], []);
-        end
-    end
-
-    function dismissOutsideMenu(~, ~)
-        if strcmp(menuPanel.Visible, 'on') && ...
-                ~pointerInside(getpixelposition(menuButton, true)) && ...
-                ~pointerInside(menuPanel.Position) && ...
-                ~(strcmp(projectPanel.Visible, 'on') && pointerInside(projectPanel.Position))
-            hideMenu();
-        end
-    end
-
-    function inside = pointerInside(bounds)
-        point = reshape(app.CurrentPoint, 1, []);
-        inside = all(point >= bounds(1:2) & point <= bounds(1:2) + bounds(3:4));
-    end
-
-    function hideMenu()
-        menuPanel.Visible = 'off';
-        projectPanel.Visible = 'off';
     end
 
     function button = addProjectCommand(label, action, enabled)
@@ -370,13 +299,13 @@ renderRunLog();
     end
 
     function runProjectCommand(source, event, action)
-        hideMenu();
+        if busy, return; end
         action(source, event);
     end
 
     function applyWindowPin()
         if ~pinSupported || ~isvalid(app), return; end
-        if pinCheckbox.Value
+        if pinCheckbox.Value && strcmp(settings.Visible,'off')
             app.WindowStyle = 'alwaysontop';
         else
             app.WindowStyle = 'normal';
@@ -408,7 +337,7 @@ renderRunLog();
             extension = '.prj';
         end
         if isempty(stem) || any(strcmp(stem, {'.','..'})) || ~strcmpi(extension, '.prj')
-            uialert(app, 'Enter a project filename ending in .prj.', 'New Project');
+            uialert(settings, 'Enter a project filename ending in .prj.', 'New Project');
             return
         end
         root = fullfile(root, stem);
@@ -473,7 +402,7 @@ renderRunLog();
             showProject(root, data, file);
         catch failure
             appendLog(buildFailureLines(failure, 'Could Not Open Project'));
-            uialert(app, failure.message, 'Could Not Open Project');
+            uialert(settings, failure.message, 'Could Not Open Project');
         end
     end
 
@@ -481,7 +410,7 @@ renderRunLog();
         if busy || isempty(projectRoot)
             return
         end
-        choice = uiconfirm(app, 'Save the current project before closing?', 'Close Project', ...
+        choice = uiconfirm(settings, 'Save the current project before closing?', 'Close Project', ...
             'Options', {'Save', 'Don''t Save', 'Cancel'}, 'DefaultOption', 1, 'CancelOption', 3);
         switch choice
             case 'Save'
@@ -500,6 +429,8 @@ renderRunLog();
         projectRoot = root;
         projectFile = file;
         project = data;
+        activeCase = "";
+        dataViewer.clear();
         lastInfo = [];
         reportResult = [];
         runCatalog = runCatalog([]);
@@ -517,11 +448,27 @@ renderRunLog();
         testMessages.Value = {''};
         runActiveLabel.Text = 'Testcase Running: —';
         renderRunLog();
-        fastRestart.Value = false;
-        simulationMode.Value = 'Normal';
-        coverageEnabled.Value = false;
+        options = struct('FastRestart',false,'Mode','Normal','Coverage',false, ...
+            'Tolerance',0,'Verify','Off','Metrics','d');
+        if isfield(data,'TestSettings')
+            saved = data.TestSettings;
+            if isstruct(saved) && isscalar(saved) && all(isfield(saved,fieldnames(options))) && ...
+                    islogical(saved.FastRestart) && isscalar(saved.FastRestart) && ...
+                    islogical(saved.Coverage) && isscalar(saved.Coverage) && ...
+                    ischar(saved.Mode) && any(strcmp(saved.Mode,simulationMode.Items)) && ...
+                    ischar(saved.Verify) && any(strcmp(saved.Verify,integrationVerify.Items)) && ...
+                    isnumeric(saved.Tolerance) && isscalar(saved.Tolerance) && ...
+                    isfinite(saved.Tolerance) && saved.Tolerance >= 0 && ischar(saved.Metrics)
+                options = saved;
+            end
+        end
+        fastRestart.Value = options.FastRestart;
+        simulationMode.Value = options.Mode;
+        coverageEnabled.Value = options.Coverage;
+        toleranceField.Value = options.Tolerance;
+        integrationVerify.Value = options.Verify;
         for k = 1:numel(metricOptions)
-            metricOptions(k).Value = k == 1;
+            metricOptions(k).Value = contains(options.Metrics,metricCodes(k));
         end
         updateCoverageVisibility();
         modelPath = data.ModelFile;
@@ -545,7 +492,7 @@ renderRunLog();
     function saveProject(~, ~)
         if ~busy && ~isempty(projectRoot) && saveSelection(true)
             statusLabel.Text = 'Project saved';
-
+            uialert(settings,'Project saved.','Settings','Icon','info');
         end
     end
 
@@ -560,7 +507,11 @@ renderRunLog();
         end
         data = project;
         try
+            data.TestSettings = struct('FastRestart',logical(fastRestart.Value),'Mode',simulationMode.Value, ...
+                'Coverage',logical(coverageEnabled.Value),'Tolerance',toleranceField.Value, ...
+                'Verify',integrationVerify.Value,'Metrics',metricCodes(logical([metricOptions.Value])));
             data.ModelFile = modelPath;
+            updateProjectView();
             data.TestCaseFiles = excelPaths;
             data.CommonFiles = commonPaths;
             if forceWrite || ~isequal(data, project) || ~isfile(projectFile)
@@ -625,9 +576,7 @@ renderRunLog();
     end
 
     function chooseExcel(label, isCommon)
-        if busy
-            return
-        end
+        if isempty(projectRoot) || busy, return; end
         [names, folder] = showFileDialog(@uigetfile, {'*.xlsx;*.xls;*.xlsm', 'Excel files'}, ...
             ['Select ' label], pwd, 'MultiSelect', 'on');
         if isequal(names, 0)
@@ -735,6 +684,8 @@ renderRunLog();
         previousCatalog = pendingCatalog;
         pendingCatalog = struct('Kind',{},'File',{},'Sheet',{},'Name',{});
         if isempty(excelPaths)
+            activeCase = "";
+            dataViewer.clear();
             testcaseList.Data = emptyTestcaseTable();
             renderRunTestcaseRows();
             pendingList.Data = emptyTestcaseTable();
@@ -757,6 +708,10 @@ renderRunLog();
                 if runCatalog(old(n)).File == newCatalog(n).File && runCatalog(old(n)).Sheet == newCatalog(n).Sheet
                     verdicts(n) = runVerdicts(old(n));
                 end
+            end
+            if activeCase ~= "" && ~any(current == activeCase)
+                activeCase = "";
+                dataViewer.clear();
             end
             runCatalog = newCatalog;
             runVerdicts = verdicts;
@@ -962,7 +917,7 @@ renderRunLog();
                 'file',char(entry.File),'sheet',char(entry.Sheet), ...
                 'checked',logical(rows.Selected(idx)),'status',char(runVerdicts(idx)));
         end
-        payload = struct('revision',treeRevision,'project',char(projectFile), ...
+        payload = struct('revision',treeRevision,'active',char(activeCase),'project',char(projectFile), ...
             'busy',logical(busy),'canRun',strcmp(char(runTestButton.Enable),'on'),'rows',{items});
         testcaseRows.Data = jsonencode(payload);
     end
@@ -978,13 +933,32 @@ renderRunLog();
             rows.Selected = ismember((1:height(rows))',request.checked(:));
             testcaseList.Data = rows;
             refreshSelectAllButtons();
+            sameBook = reshape(string({runCatalog.File}),[],1) == runCatalog(idx).File;
+            sameSheet = sameBook & reshape(string({runCatalog.Sheet}),[],1) == runCatalog(idx).Sheet;
             switch string(request.action)
+                case {"view","report"}
+                    scenarios = harnessScenarioNames(rows.TestCase);
+                    activeCase = rows.TestCase(idx);
+                    file = fullfile(projectRoot,project.ScenarioFile);
+                    if strcmp(request.action,'report')
+                        dataViewer.report(scenarios(idx),activeCase,file);
+                    else
+                        dataViewer.select(scenarios(idx),activeCase,file);
+                    end
+                case "runSheet"
+                    if strcmp(char(runTestButton.Enable),'on')
+                        runCases(rows.TestCase(sameSheet));
+                    end
+                case "updateSheet"
+                    updateScenarios(find(sameSheet));
+                case "updateBook"
+                    updateScenarios(find(sameBook));
                 case "run"
                     if strcmp(char(runTestButton.Enable),'on')
                         runCases(rows.TestCase(idx));
                     end
                 case "update"
-                    updateOneScenario(idx);
+                    updateScenarios(idx);
                 case "open"
                     openHarnessForTestcase(rows.TestCase(idx));
             end
@@ -997,30 +971,40 @@ renderRunLog();
         end
     end
 
-    function updateOneScenario(idx)
-        entry = runCatalog(idx);
+    function updateScenarios(idx)
+        entry = runCatalog(idx(1));
+        idx = idx(:);
         names = testcaseList.Data.TestCase;
         scenarios = harnessScenarioNames(names);
         beginProgress('Update testcase','Reading Excel');
         setBusy(true);
         cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
-        context = ["Workbook: " + entry.File; "Sheet: " + entry.Sheet; ...
-            "Testcase: " + entry.Name; "Scenario: " + scenarios(idx)];
+        sheets = reshape(string({runCatalog(idx).Sheet}),[],1);
+        context = ["Workbook: " + entry.File; "Sheets: " + strjoin(unique(sheets),", "); ...
+            "Testcase: " + names(idx); "Scenario: " + scenarios(idx)];
         diagnostics = strings(0,1);
-        appendTestLog("Updating " + entry.Name + " from " + entry.Sheet);
+        appendTestLog("Updating " + string(numel(idx)) + " testcase(s) from " + entry.File);
         try
             checkCancel();
             requireHarnessFunction('createBusTestHarness',8);
-            sourceCases = readHarnessExcel(entry.File,commonPaths, ...
-                entry.File + newline + entry.Sheet,@checkCancel);
-            match = find(string({sourceCases.Name}) == entry.Name);
-            if numel(match) ~= 1
-                error('BusHarnessApp:MissingCase','Testcase "%s" was moved or renamed. Reload the Excel list.',char(entry.Name));
+            % Validate the entire scope before writing the scenario MAT once.
+            prepared = cell(numel(idx),1);
+            for sheet = reshape(unique(sheets,'stable'),1,[])
+                sourceCases = readHarnessExcel(entry.File,commonPaths, ...
+                    entry.File + newline + sheet,@checkCancel);
+                for pos = reshape(find(sheets == sheet),1,[])
+                    checkCancel();
+                    match = find(string({sourceCases.Name}) == names(idx(pos)));
+                    if numel(match) ~= 1
+                        error('BusHarnessApp:MissingCase','Testcase "%s" was moved or renamed. Reload the Excel list.',char(names(idx(pos))));
+                    end
+                    one = sourceCases(match);
+                    one.Name = scenarios(idx(pos));
+                    prepared{pos} = one;
+                end
             end
-            one = sourceCases(match);
-            % Use the full-list scenario ID even when Excel names normalize alike.
-            one.Name = scenarios(idx);
-            stepProgress(50,'Updating one Signal Editor scenario');
+            updates = vertcat(prepared{:});
+            stepProgress(50,'Updating Signal Editor scenarios');
             harnessPath = savedHarnessFile();
             requireFile(harnessPath,[".slx",".mdl"],'harness');
             if isempty(modelPath)
@@ -1028,24 +1012,25 @@ renderRunLog();
             end
             [~,failure,diagnostics] = captureCommandDiagnostics(@() ...
                 createBusTestHarness(string(modelPath),"",entry.File,string(fileparts(harnessPath)), ...
-                "",string(harnessPath),@checkCancel,one));
+                "",string(harnessPath),@checkCancel,updates));
             if ~isempty(diagnostics), appendTestLog(diagnostics); end
             if ~isempty(failure), rethrow(failure); end
             setCancellable(false);
             runVerdicts(idx) = "";
             reportResult = [];
             updateReportButton();
+            activeCase = "";
             dataViewer.clear();
             dataViewer.setExcelInputs(excelPaths,commonPaths);
-            appendTestLog("Updated MAT scenario " + scenarios(idx) + ...
+            appendTestLog("Updated MAT scenarios: " + strjoin(scenarios(idx),", ") + ...
                 ". Other scenarios unchanged. Signal Editor runtime cache not verified.");
             finishProgress(true,'Testcase updated');
         catch failure
             finishProgress(false,'Testcase update stopped');
-            lines = buildFailureLines(failure,"Update testcase " + entry.Name);
+            lines = buildFailureLines(failure,"Update testcases in " + entry.File);
             appendTestLog(lines);
             saveOperationErrorLog("Update testcase",[string(lines(:));string(diagnostics(:))], ...
-                @appendTestLog,context,entry.Name);
+                @appendTestLog,context,names(idx));
         end
     end
 
@@ -1237,6 +1222,7 @@ renderRunLog();
             readTestcaseNames();
             % Test results/plots refer to the previous MAT data and become
             % stale after either a MAT update or a full harness rebuild.
+            activeCase = "";
             dataViewer.clear();
             reportResult = [];
             updateReportButton();
@@ -1554,8 +1540,8 @@ renderRunLog();
             return
         end
         rows = testcaseList.Data;
-        if singleCase ~= ""
-            rows.Selected = rows.TestCase == singleCase;
+        if any(singleCase ~= "")
+            rows.Selected = ismember(rows.TestCase,singleCase);
         end
         if ~any(rows.Selected)
             appendTestLog('Run Test: Tick at least one test case.');
@@ -1688,7 +1674,7 @@ renderRunLog();
             % can report individual iteration outcomes through this UI.
             totalCount = numel(selected);
             appendTestLog("Running: 0/" + string(totalCount));
-            if singleCase == ""
+            if numel(singleCase) ~= 1 || singleCase == ""
                 runActiveLabel.Text = 'Testcase Running: All selected';
             else
                 runActiveLabel.Text = char("Testcase Running: " + singleCase);
@@ -1698,6 +1684,9 @@ renderRunLog();
             setRunStatus('Running');
             stepProgress(40,'Running Test Manager (duration not measurable by API)');
             checkCancel();
+            preferredCase = activeCase;
+            activeCase = "";
+            dataViewer.clear();
             runVerdicts(rows.Selected) = "";
             renderRunTestcaseRows();
             startRunMonitor(harness);
@@ -1855,6 +1844,10 @@ renderRunLog();
                     end
                 end
                 dataViewer.setResults(recorded, scenarioPath, modelSampleTime(harness), integration, tolerance, floatingPaths);
+                activeIdx = find(rows.Selected & rows.TestCase == preferredCase,1);
+                if isempty(activeIdx), activeIdx = find(rows.Selected,1); end
+                activeCase = rows.TestCase(activeIdx);
+                dataViewer.select(names(activeIdx),activeCase,scenarioPath);
             catch dataFailure
                 appendTestLog(buildFailureLines(dataFailure, 'Data viewer'));
             end
@@ -2145,15 +2138,9 @@ renderRunLog();
     end
 
     function updateReportButton()
-        % Do not show the action until this project has completed a run.
+        % Report export requires a completed run.
         available = ~isempty(reportResult) && ~isempty(projectRoot);
-        genReportButton.Visible = matlab.lang.OnOffSwitchState(available);
         genReportButton.Enable = matlab.lang.OnOffSwitchState(available && ~busy);
-        if available
-            testActions.ColumnWidth = {94, 94, 110, 80, '1x'};
-        else
-            testActions.ColumnWidth = {94, 94, 0, 80, '1x'};
-        end
     end
 
     function openReportDialog(~, ~)
@@ -2528,6 +2515,7 @@ renderRunLog();
         if ~progressActive, return; end
         progressActive = false;
         setCancellable(false);
+        if ~succeeded && strcmp(logSplit.Visible,'off'), toggleLog([],[]); end
         if succeeded
             stepProgress(100,description);
         else
@@ -2540,6 +2528,7 @@ renderRunLog();
         if ~value && progressActive
             finishProgress(false,'Stopped before completion');
         end
+        if value && strcmp(settings.Visible,'on'), hideSettings([],[]); end
         busy = value;
         cancelRequested = false;
         enabled = matlab.lang.OnOffSwitchState(~value);
@@ -2575,6 +2564,11 @@ renderRunLog();
         openButton.Enable = enabled;
         menuButton.Enable = enabled;
         projectActionsEnabled = matlab.lang.OnOffSwitchState(~value && ~isempty(projectRoot));
+        saveSettings.Enable = projectActionsEnabled;
+        modelButton.Enable = projectActionsEnabled;
+        openModelButton.Enable = projectActionsEnabled;
+        buildButton.Enable = projectActionsEnabled;
+        refreshExcelButton.Enable = projectActionsEnabled;
         saveProjectItem.Enable = projectActionsEnabled;
         closeProjectItem.Enable = projectActionsEnabled;
     end

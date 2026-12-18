@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [1.21.0] - 2026-12-18
+
+### Added
+- Combine Test Explorer, Signals and Test Viewer in one workspace with project settings and scoped actions
+
 ## [1.20.0] - 2026-12-17
 
 ### Added

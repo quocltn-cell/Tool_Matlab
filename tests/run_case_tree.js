@@ -12,7 +12,11 @@ class Element {
     all(){return [this,...this.children.flatMap(child=>child.all())]}
 }
 const main = new Element('main'), input = new Element('input'), menu = new Element('div');
-menu.appendChild(new Element('button'));
+for(const [,action] of html.matchAll(/data-action="(\w+)"/g)){
+    const b=new Element('button');b.dataset.action=action;menu.appendChild(b);
+}
+const visible=()=>menu.children.filter(b=>!b.hidden).map(b=>b.dataset.action);
+const actions=['view','report','run','update','runSheet','updateSheet','updateBook','open'];
 const document = {querySelector:k=>({main,input})[k],getElementById:()=>menu,
     createElement:tag=>new Element(tag),addEventListener(){}};
 const window = new Element();
@@ -35,9 +39,17 @@ assert(!find('group')[0].hidden);
 const checkbox=main.all().find(e=>e.type==='checkbox');
 checkbox.checked=false;checkbox.onchange();
 assert.deepEqual(JSON.parse(bridge.Data).checked,[1,2]);
-for(const action of ['run','update','open']){
+const rightClick={preventDefault(){},clientX:1,clientY:1};
+find('branch')[0].oncontextmenu(rightClick);
+assert.deepEqual(visible(),['updateBook']);
+find('branch')[1].oncontextmenu(rightClick);
+assert.deepEqual(visible(),['runSheet','updateSheet','updateBook']);
+find('caption').find(el=>el.text==='Fault').onclick();
+assert.equal(JSON.parse(bridge.Data).action,'view');
+assert.deepEqual(JSON.parse(bridge.Data).checked,[1,2]);
+for(const action of actions){
     find('leaf fail')[0].oncontextmenu({preventDefault(){},clientX:5,clientY:10});
-    assert(!menu.hidden);
+    assert(!menu.hidden);assert.deepEqual(visible(),actions);
     menu.onclick({target:{dataset:{action}}});
     const message=JSON.parse(bridge.Data);
     assert.equal(message.name,'Fault');assert.equal(message.action,action);
@@ -50,4 +62,12 @@ bridge.Data=JSON.stringify({...data,rows:rows.slice(0,1),busy:true,project:'b'})
 bridge.receive();
 assert.equal(find('badge').length,1);
 assert(main.all().find(e=>e.type==='checkbox').disabled);
+const second={...rows[0],name:'Other',index:4,file:'other.xlsx',checked:false};
+bridge.Data=JSON.stringify({...data,rows:[...rows,second],project:'two files',canRun:false});
+bridge.receive();
+assert.equal(find('folder').length,3);
+find('branch').at(-1).oncontextmenu(rightClick);
+assert(menu.children.find(btn=>btn.dataset.action==='runSheet').disabled);
+menu.onclick({target:{dataset:{action:'updateSheet'}}});
+assert.equal(JSON.parse(bridge.Data).name,'Other');
 console.log('PASS: tree, filters, checked rows, verdicts, scoped actions and busy state');

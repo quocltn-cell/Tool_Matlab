@@ -1,14 +1,19 @@
-function viewer = testDataViewer(parent, appendDiagnostic)
+function viewer = testDataViewer(parent, appendDiagnostic, signalsPanel)
 %TESTDATAVIEWER Input/Output result inspector embedded in Simulink Testing.
 % The viewer is read-only; it does not alter datasets or Test Manager runs.
+if nargin < 3
+    host = uigridlayout(parent,[1 2],'ColumnWidth',{'1x','2x'});
+    signalsPanel = uipanel(host,'Title','Signals');
+    parent = uipanel(host,'Title','Test Viewer');
+end
 if nargin < 2
     appendDiagnostic = @(lines) warning('SimulinkTesting:DataViewer','%s',strjoin(lines,newline));
 end
 ink = [0.12 0.19 0.30];
-state = struct('Names',strings(0,1),'Selected',1,'ScenarioFile','', ...
+state = struct('Names',strings(0,1),'ScenarioFile','', ...
     'Results',struct('Name',{},'Status',{},'Signals',{}),'SampleTime',NaN, ...
     'PlotDiagnostic','', 'Integration',false,'Tolerance',0,'FloatingPaths',strings(0,1), 'ExcelInputs',struct('Name',{},'Signals',{}), ...
-    'VisibleCases',strings(0,1),'CheckedSignals',strings(0,1), ...
+    'ExcelName','','CheckedSignals',strings(0,1), ...
     'ExcelOutputs',struct('Name',{},'Signals',{}), ...
     'OutputChoices',strings(0,1),'SelectedCase','');
 scenarioCache = struct('Name',{},'Modified',{},'Bytes',{},'Signals',{}, ...
@@ -16,31 +21,24 @@ scenarioCache = struct('Name',{},'Modified',{},'Bytes',{},'Signals',{}, ...
 outputNames = strings(0,1);
 outputColors = zeros(0,1);
 inputNames = strings(0,1);
-main = uigridlayout(parent,[1 2],'ColumnWidth',{260,'1x'},'Padding',[6 6 6 6], ...
-    'ColumnSpacing',8);
-left = uipanel(main,'Title','Test Cases');
-% Pass/Fail are indicated by row colors instead of a separate list box.
-chooser = uigridlayout(left,[4 1],'RowHeight',{25,26,26,'1x'}, ...
-    'Padding',[7 8 7 8],'RowSpacing',6);
-info = uilabel(chooser,'Text','Run Test to view data','FontColor',ink);
-search = uieditfield(chooser,'text','Placeholder','Search testcase name...', ...
-    'ValueChangedFcn',@(~,~) safelyRebuildCases());
-uilabel(chooser,'Text','Select one testcase:','FontColor',ink);
-cases = uitable(chooser,'Data',table(false(0,1),strings(0,1), ...
-    'VariableNames',{'Selected','TestCase'}), ...
-    'ColumnName',{'Select','Test Case'},'ColumnEditable',[true false], ...
-    'ColumnWidth',{58,'auto'},'RowName',{}, ...
-    'CellEditCallback',@(~,evt) runDataAction("Select testcase",@() selectCase(evt)));
-right = uipanel(main,'Title','Signals and Waveforms');
-rightGrid = uigridlayout(right,[6 1],'RowHeight',{29,112,26,32,22,'1x'}, ...
-    'Padding',[8 7 8 7],'RowSpacing',4);
-filters = uigridlayout(rightGrid,[1 2],'Padding',[0 0 0 0]);
-lists = uigridlayout(rightGrid,[1 2],'Padding',[0 0 0 0]);
-inputSearch = uieditfield(filters,'text','Placeholder','Search input by bus or signal name...', ...
+rightGrid = uigridlayout(parent,[5 1],'RowHeight',{32,28,30,20,'1x'}, ...
+    'Padding',[6 5 6 5],'RowSpacing',3);
+heading = uigridlayout(rightGrid,[1 4],'ColumnWidth',{'1x',152,92,90},'Padding',[0 0 0 0]);
+caseTitle = uilabel(heading,'Text','No testcase selected','FontWeight','bold','FontSize',15,'FontColor',ink);
+info = uilabel(heading,'Text','','FontColor',ink);
+badge = uilabel(heading,'Text','NOT RUN','HorizontalAlignment','center','FontWeight','bold','FontColor',[1 1 1]);
+uibutton(heading,'Text','Clear View','ButtonPushedFcn',@(~,~) runDataAction("Clear plots",@clearPlots));
+signalHost = uigridlayout(signalsPanel,[1 1],'Padding',[2 2 2 2]);
+signalTabs = uitabgroup(signalHost);
+inputTab = uitab(signalTabs,'Title','Input');
+outputTab = uitab(signalTabs,'Title','Output');
+inputGrid = uigridlayout(inputTab,[2 1],'RowHeight',{27,'1x'},'Padding',[4 4 4 4],'RowSpacing',3);
+outputGrid = uigridlayout(outputTab,[2 1],'RowHeight',{27,'1x'},'Padding',[4 4 4 4],'RowSpacing',3);
+inputSearch = uieditfield(inputGrid,'text','Placeholder','Search input by bus or signal name...', ...
     'ValueChangingFcn',@(~,evt) runDataAction("Filter inputs",@() filterInputList(evt.Value)));
 inputSearch.ValueChangedFcn = inputSearch.ValueChangingFcn;
-signalSearch = uieditfield(filters,'text','Placeholder','Search output by bus or signal name...');
-inputList = uitable(lists,'Data',table(false(0,1),strings(0,1), ...
+signalSearch = uieditfield(outputGrid,'text','Placeholder','Search output by bus or signal name...');
+inputList = uitable(inputGrid,'Data',table(false(0,1),strings(0,1), ...
     'VariableNames',{'Selected','Signal'}), ...
     'ColumnName',{'Plot','Input Signals (Excel)'}, ...
     'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
@@ -48,7 +46,7 @@ inputList = uitable(lists,'Data',table(false(0,1),strings(0,1), ...
 signalSearch.ValueChangingFcn = @(~,evt) runDataAction("Filter outputs", ...
     @() filterOutputList(evt.Value));
 signalSearch.ValueChangedFcn = signalSearch.ValueChangingFcn;
-signalList = uitable(lists,'Data',table(false(0,1),strings(0,1), ...
+signalList = uitable(outputGrid,'Data',table(false(0,1),strings(0,1), ...
     'VariableNames',{'Selected','Signal'}), ...
     'ColumnName',{'Plot','Output Signals (Excel)'}, ...
     'ColumnEditable',[true false],'ColumnWidth',{55,'auto'}, ...
@@ -92,7 +90,7 @@ diagnosticLabel = uilabel(rightGrid,'Text','Select a testcase to display its sig
     'FontColor',ink,'FontSize',11);
 scroll = uigridlayout(rightGrid,[1 1],'Scrollable','on', ...
     'Padding',[4 4 4 4]);
-view = struct('Info',info,'Search',search,'Cases',cases, ...
+view = struct('Info',info,...
     'SignalList',signalList, ...
     'SignalSearch',signalSearch,'Cursor',cursor,'CursorTime',cursorTime,'Scroll',scroll, ...
     'Diagnostic',diagnosticLabel, ...
@@ -100,7 +98,8 @@ view = struct('Info',info,'Search',search,'Cases',cases, ...
     'Axes',{{}},'DataYLimits',zeros(0,2),'FullXLim',[0 1], ...
     'FocusedAxis',1,'Focus',focusLabel,'ZoomMode',zoomPicker,'Pointer','Cursor', ...
     'CursorValue',0);
-viewer.refresh = @refresh;
+viewer.select = @selectScenario;
+viewer.report = @showReport;
 viewer.setResults = @setResults;
 viewer.clear = @clearAll;
 viewer.setExcelInputs = @setExcelInputs;
@@ -110,7 +109,7 @@ viewerFigure = ancestor(parent,'figure');
 priorKeyHandler = viewerFigure.WindowKeyPressFcn;
 viewerFigure.WindowKeyPressFcn = @handleZoomKey;
 % While dragging we temporarily replace the existing app mouse-move
-% callback (Project menu hover). Restore it immediately on mouse up.
+% callback. Restore it immediately on mouse up.
 dragState = struct('Active',false,'Axis',[], ...
     'Start',[0 0],'Rectangle',[], 'MotionCallback',[], 'UpCallback',[]);
 
@@ -130,11 +129,13 @@ dragState = struct('Active',false,'Axis',[], ...
     function clearAll()
         state.Names = strings(0,1);
         state.Results = struct('Name',{},'Status',{},'Signals',{});
+        state.SampleTime = NaN;
         state.ScenarioFile = '';
         scenarioCache = scenarioCache([]);
         state.CheckedSignals = strings(0,1);
         state.OutputChoices = strings(0,1);
         state.SelectedCase = '';
+        state.ExcelName = '';
         safelyRebuildCases();
     end
 
@@ -152,19 +153,58 @@ dragState = struct('Active',false,'Axis',[], ...
         safelyRebuildCases();
     end
 
-    function refresh(scenarioFile,names,sampleTime)
-        if nargin < 3, sampleTime = NaN; end
-        state.Results = state.Results([]);
-        state.ScenarioFile = char(scenarioFile);
-        scenarioCache = scenarioCache([]);
-        state.Names = unique(string(names(:)),'stable');
-        state.SampleTime = double(sampleTime);
-        state.Selected = 1;
-        state.SelectedCase = '';
+    function selectScenario(name,excelName,file)
+        if isempty(state.Names)
+            state.ScenarioFile = char(file);
+        end
+        state.ExcelName = char(excelName);
+        displayCase(string(name));
+    end
+
+    function showReport(name,excelName,file)
+        selectScenario(name,excelName,file);
+        idx = find(strcmp({state.Results.Name},name),1);
+        if isempty(idx)
+            uialert(viewerFigure,'Run this testcase to view its report.','Testcase report','Icon','info');
+            return
+        end
+        item = state.Results(idx);
+        labels = repmat("Unchecked / unavailable",numel(outputNames),1);
+        labels(outputColors > 0) = "Pass";
+        labels(outputColors < 0) = "Fail";
+        summary = ["Testcase: " + string(excelName); "Run: " + string(item.Status)];
+        if state.Integration, summary(end+1,1) = "Output: " + string(item.OutputStatus); end
+        summary = [summary; outputNames(:) + " — " + labels];
+        if isempty(item.Signals), summary(end+1,1) = string(item.Diagnostic); end
+        uialert(viewerFigure,char(strjoin(summary,newline)),'Testcase report','Icon','info');
+    end
+
+    function clearPlots()
         state.CheckedSignals = strings(0,1);
         state.OutputChoices = strings(0,1);
-        state.PlotDiagnostic = '';
-        safelyRebuildCases();
+        filterInputList(inputSearch.Value);
+        filterOutputList(signalSearch.Value);
+        render();
+    end
+
+    function removePlot(signal)
+        if isfield(signal,'Time')
+            names = state.CheckedSignals;
+        else
+            names = state.OutputChoices;
+        end
+        keep = true(size(names));
+        for k = 1:numel(names)
+            keep(k) = ~signalMatches(signal.Name,names(k));
+        end
+        if isfield(signal,'Time')
+            state.CheckedSignals = names(keep);
+            filterInputList(inputSearch.Value);
+        else
+            state.OutputChoices = names(keep);
+            filterOutputList(signalSearch.Value);
+        end
+        render();
     end
 
     function setResults(testResults, scenarioFile, sampleTime, integration, tolerance, floatingPaths)
@@ -186,8 +226,8 @@ dragState = struct('Active',false,'Axis',[], ...
         state.ScenarioFile = char(scenarioFile);
         scenarioCache = scenarioCache([]);
         if nargin >= 3, state.SampleTime = double(sampleTime); end
-        state.Selected = 1;
         state.SelectedCase = '';
+        state.ExcelName = '';
         state.CheckedSignals = strings(0,1);
         state.OutputChoices = strings(0,1);
         state.PlotDiagnostic = '';
@@ -234,82 +274,7 @@ dragState = struct('Active',false,'Axis',[], ...
     end
 
     function rebuildCases()
-        % Build selection tables from explicit, same-length column vectors.
-        % Avoid comparing the testcase list against an empty selection: in
-        % several MATLAB releases that produces an empty array, and the
-        % uitable rejects the resulting unequal table column heights.
-        v = view;
-        names = reshape(string(state.Names),[],1);
-        if isempty(state.Results)
-            outcomes = strings(size(names));
-            labels = names;
-            v.Info.Text = sprintf('%d test case(s) available',numel(names));
-        else
-            outcomes = reshape(string({state.Results.Status}),[],1);
-            runOutcomes = outcomes;
-            if state.Integration && ~isempty(state.Results)
-                outcomes = reshape(string({state.Results.OutputStatus}),[],1);
-            end
-            pass = sum(strcmpi(outcomes,'Passed'));
-            fail = sum(strcmpi(outcomes,'Failed'));
-            v.Info.Text = sprintf('Total: %d | Pass: %d | Fail: %d',numel(names),pass,fail);
-            labels = names + " [" + outcomes + "]";
-            if state.Integration
-                labels = names + " [Output: " + outcomes + " | Run: " + runOutcomes + "]";
-            end
-        end
-        searchText = strtrim(string(v.Search.Value));
-        if ismissing(searchText) || strlength(searchText)==0
-            keep = true(numel(names),1);
-        else
-            keep = contains(lower(names),lower(searchText));
-        end
-        names = names(keep);
-        labels = labels(keep);
-        state.VisibleCases = names;
-        selected = string(state.SelectedCase);
-        if isempty(names)
-            selected = "";
-        elseif ~any(names == selected)
-            selected = names(1);
-        end
-        v.Cases.Data = table(names == selected,labels,'VariableNames',{'Selected','TestCase'});
-        styleOutputCaseRows(v.Cases,outcomes(keep));
-        displayCase(selected);
-    end
-
-    function styleOutputCaseRows(caseTable,filteredOutcomes)
-        % uistyle/addStyle are supported by recent MATLAB UI tables.
-        % Use a safe fallback on older releases without breaking selection.
-        try
-            removeStyle(caseTable);
-            filteredOutcomes = reshape(string(filteredOutcomes),[],1);
-            failedRows = find(strcmpi(filteredOutcomes,'Failed'));
-            passedRows = find(strcmpi(filteredOutcomes,'Passed'));
-            if ~isempty(failedRows)
-                redStyle = uistyle('BackgroundColor',[1.00 0.88 0.88]);
-                addStyle(caseTable,redStyle,'row',failedRows);
-            end
-            if ~isempty(passedRows)
-                greenStyle = uistyle('BackgroundColor',[0.87 0.97 0.88]);
-                addStyle(caseTable,greenStyle,'row',passedRows);
-            end
-        catch stylingError
-            % Cosmetic color support must not prevent test selection.
-            reportDataFailure('Color output testcase rows',stylingError);
-        end
-    end
-
-
-    function selectCase(evt)
-        if isempty(evt.Indices) || evt.Indices(2) ~= 1, return; end
-        row = evt.Indices(1);
-        if row < 1 || row > numel(state.VisibleCases), return; end
-        rows = view.Cases.Data;
-        rows.Selected(:) = false;
-        rows.Selected(row) = true;
-        view.Cases.Data = rows;
-        displayCase(state.VisibleCases(row));
+        displayCase(string(state.SelectedCase));
     end
 
     function displayCase(name)
@@ -319,6 +284,24 @@ dragState = struct('Active',false,'Axis',[], ...
             view.CursorValue = 0;
         end
         state.SelectedCase = char(name);
+        badge.BackgroundColor = [0.42 0.47 0.55];
+        badge.Text = 'NOT RUN';
+        info.Text = '';
+        caseTitle.Text = state.ExcelName;
+        if name == "", caseTitle.Text = 'No testcase selected'; end
+        caseTitle.Tooltip = caseTitle.Text;
+        idx = find(strcmp({state.Results.Name},name),1);
+        if ~isempty(idx)
+            item = state.Results(idx);
+            badge.Text = upper(char(item.Status));
+            if strcmpi(item.Status,'Passed'), badge.BackgroundColor = [0.04 0.46 0.25]; end
+            if strcmpi(item.Status,'Failed'), badge.BackgroundColor = [0.76 0.13 0.18]; end
+            if state.Integration
+                info.Text = ['Output: ' char(item.OutputStatus)];
+            else
+                info.Text = 'Continuous verify';
+            end
+        end
         updateSignalChoices();
         updateOutputChoices();
         render();
@@ -327,7 +310,7 @@ dragState = struct('Active',false,'Axis',[], ...
     function updateSignalChoices()
         names = strings(0,1);
         for n = 1:numel(state.ExcelInputs)
-            if string(state.ExcelInputs(n).Name) == string(state.SelectedCase)
+            if string(state.ExcelInputs(n).Name) == string(state.ExcelName)
                 names = string(state.ExcelInputs(n).Signals(:));
                 break
             end
@@ -347,7 +330,7 @@ dragState = struct('Active',false,'Axis',[], ...
         v = view;
         names = strings(0,1);
         for n = 1:numel(state.ExcelOutputs)
-            if strcmp(string(state.ExcelOutputs(n).Name),string(state.SelectedCase))
+            if strcmp(string(state.ExcelOutputs(n).Name),string(state.ExcelName))
                 names = reshape(string(state.ExcelOutputs(n).Signals),[],1);
                 break
             end
@@ -493,6 +476,7 @@ dragState = struct('Active',false,'Axis',[], ...
 
     function renderSignals()
         v = view;
+        if dragState.Active, endZoomDrag(false); end
         delete(v.Scroll.Children);
         v.Traces = {}; v.Markers = {}; v.Readouts = {};
         v.CurrentSignals = [];
@@ -500,9 +484,14 @@ dragState = struct('Active',false,'Axis',[], ...
         v.FocusedAxis = 1; v.FullXLim = [0 1];
         v.Focus.Text = char(string(v.Pointer) + ' | plot 1');
         view = v;
-        if isempty(v.Cases.Data)
+        if isempty(state.SelectedCase) || (isempty(state.CheckedSignals) && isempty(state.OutputChoices))
+            v.Cursor.Value = v.Cursor.Limits(1);
+            v.CursorTime.Value = v.Cursor.Value;
+            view.CursorValue = v.Cursor.Value;
+        end
+        if isempty(state.SelectedCase)
             v.Diagnostic.Text = 'No testcase selected.';
-            showMessage(v,'No testcase selected.');
+            showMessage(v,'Select a testcase in Test Explorer to view signals.');
             return
         end
         chosen = string(state.SelectedCase);
@@ -601,9 +590,9 @@ dragState = struct('Active',false,'Axis',[], ...
         % Layout must explicitly contain one row per plot. Assigning a
         % child to row k in a 1-row grid can fail on some MATLAB releases.
         n = numel(traces);
-        v.Scroll.RowHeight = repmat({200},1,n);
+        v.Scroll.RowHeight = repmat({144},1,n);
         v.Scroll.ColumnWidth = {'1x'};
-        v.Scroll.RowSpacing = 7;
+        v.Scroll.RowSpacing = 1;
         plotted = 0;
         failures = strings(0,1);
         goodSignals = cell(0,1);
@@ -615,16 +604,24 @@ dragState = struct('Active',false,'Axis',[], ...
                 s = traces{k};
                 prefix = "Output | ";
                 if isfield(s,'Time'), prefix = "Input | "; end
-                p = uipanel(v.Scroll,'Title',char(prefix + string(s.Name)),'FontWeight','bold');
+                p = uipanel(v.Scroll,'BorderType','none','BackgroundColor',[1 1 1]);
                 p.Layout.Row = plotted + 1;
                 p.Layout.Column = 1;
                 plotStep = 'creating axes';
-                % Input and Output share the same axes/grid layout.
-                g = uigridlayout(p,[1 1],'RowHeight',{'1x'}, ...
-                    'Padding',[7 4 7 3]);
-                ax = uiaxes(g);
+                g = uigridlayout(p,[2 2],'RowHeight',{22,'1x'},'ColumnWidth',{'1x',70}, ...
+                    'BackgroundColor',[1 1 1],'Padding',[5 1 5 0],'RowSpacing',0);
+                titleText = char(prefix + string(s.Name));
+                uilabel(g,'Text',titleText,'Tooltip',titleText,'FontWeight','bold','FontColor',ink);
+                uibutton(g,'Text','Remove','ButtonPushedFcn',@(~,~) ...
+                    runDataAction("Remove waveform",@() removePlot(s)));
+                plotArea = uipanel(g,'AutoResizeChildren','off','BorderType','none','BackgroundColor',[1 1 1]);
+                plotArea.Layout.Row = 2;
+                plotArea.Layout.Column = [1 2];
+                ax = uiaxes(plotArea,'Units','pixels');
+                plotArea.SizeChangedFcn = @(src,~) alignAxis(src,ax);
+                alignAxis(plotArea,ax);
                 ax.NextPlot = 'add';
-                ax.XLabel.String = 'Time (s)'; ax.YLabel.String = 'Value';
+                if k == n, ax.XLabel.String = 'Time (s)'; end
                 ax.XGrid = 'on'; ax.YGrid = 'on';
                 ax.GridColor = [0.78 0.81 0.85];
                 ax.GridAlpha = 0.45;
@@ -794,6 +791,12 @@ dragState = struct('Active',false,'Axis',[], ...
         end
     end
 
+    function alignAxis(panel,ax)
+        if ~isvalid(ax), return; end
+        bounds = panel.Position;
+        ax.InnerPosition = [76 36 max(1,bounds(3)-110) max(1,bounds(4)-44)];
+    end
+
     function showMessage(v,message)
         delete(v.Scroll.Children);
         v.Scroll.RowHeight = {'1x'};
@@ -953,7 +956,7 @@ dragState = struct('Active',false,'Axis',[], ...
                 return
             end
             if isprop(src,'CurrentObject') && (isequal(src.CurrentObject,signalSearch) || ...
-                    isequal(src.CurrentObject,inputSearch) || isequal(src.CurrentObject,search)), return; end
+                    isequal(src.CurrentObject,inputSearch)), return; end
             if strcmp(key,'space') && isempty(modifiers)
                 fitView('all'); return
             elseif ctrlAlt && strcmp(key,'t')

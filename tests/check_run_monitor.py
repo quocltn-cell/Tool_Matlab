@@ -4,12 +4,11 @@ Run: python tests/check_run_monitor.py
 from pathlib import Path
 s = (Path(__file__).resolve().parents[1] / 'BusHarnessApp.m').read_text()
 for snippet in (
-    "testLayout = uigridlayout(testTab, [4 3]",
-    "testcases.Layout.Row = [2 4]",
-    "verticalSplit.Layout.Column = 2;",
-    "horizontalSplit.Layout.Row = 3;",
-    "testLog.Layout.Row = 4;",
-    "testLog.Layout.Column = 3;",
+    "body = uigridlayout(layout,[2 2]",
+    "testcases = uipanel(explorer",
+    "logSplit.Layout.Column = [1 2]",
+    "testLog.Layout.Column = 2",
+    "results.Layout.Column = 1",
     "runStatusLabel = uilabel(runMonitorBar",
     "runElapsedLabel = uilabel(runMonitorBar",
     "runCompileLabel = uilabel(runMonitorBar",

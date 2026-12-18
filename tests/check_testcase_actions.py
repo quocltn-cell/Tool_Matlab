@@ -3,7 +3,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 src=(root / "BusHarnessApp.m").read_text(encoding="utf-8")
 helper=(root / "createBusTestHarness.m").read_text(encoding="utf-8")
-assert "'Text', 'Reload Testcase'" in src
+assert "'Text', 'Update Testcases'" in src
 assert "'Text', 'Load Testcase to Harness'" in src
 preview=src.split("    function reloadExcelPreview(~, ~)",1)[1].split("    function loadTestcaseToHarness(~, ~)",1)[0]
 assert "readTestcaseNames()" in preview

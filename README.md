@@ -1,8 +1,18 @@
-# Simulink Testing v1.20.0
+# Simulink Testing v1.21.0
 
-## Data
+## Workspace
 
-Select one testcase after Run Test. Search the Input and Output tables independently and tick signals in either table. Filtering preserves checked plots. Input plots appear above Output plots, with one time cursor and synchronized horizontal zoom. Changing testcase clears both selections.
+Open **…** to create, open, save or close a project. Select the Simulink model and workbooks, then check the cases to import under **Select testcases for Build Harness**. Settings take effect immediately. Save stores simulation mode, tolerance, verification mode, Fast Restart and coverage options in the project. Existing projects without these options use the defaults.
+
+Use **Build Harness** and **Build Test** to prepare a new project. **Update Testcases** refreshes existing MAT scenarios. Use **Load Testcase to Harness** for structural changes. **Show Execution Log** reveals the build and run logs.
+
+Click a testcase name to inspect its signals. Checkboxes control **Run Selected** independently. Right-click a case to view signals, view its latest run summary, run or update the case, open its harness, run or update the sheet, or update its workbook. Sheet and workbook commands include all imported cases in that group, including hidden rows. Updates validate the selected scenarios before one MAT update. **Generate Report** exports the latest Test Manager run.
+
+Select Input and Output signals in the lower left. Stacked plots share the time cursor and horizontal zoom. **Remove** deselects a signal and **Clear View** clears both plot selections. **Hide Explorer** expands the plots. The viewer shows the latest batch. Tree badges retain the last known verdict per case until invalidated.
+
+## v1.21.0 — Combine Test Explorer, Signals and Test Viewer in one workspace with project settings and scoped actions
+
+- Release type: **MINOR**.
 
 ## Imported Test Cases
 
