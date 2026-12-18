@@ -19,7 +19,7 @@ assert "selected = excelNames(ismember(availableNames,currentMatNames))" in load
 assert 'generatedInfo = createBusTestHarness(model, "", mergedPaths, outputFolder, "", existingHarness, @checkCancel)' in load
 assert "generatedInfo = buildSingleHarness(model, mergedPaths, outputFolder, @checkCancel, ..." in load
 assert "MAT scenarios updated:" in load
-assert "dataViewer.clear();" in load
+assert "clearSignalView();" in load
 assert "function info = reloadSignalEditor" in helper
 assert "save(staged, '-struct', 'scenarioData')" in helper
 update = load.split("function generatedInfo = generateHarness()",1)[1].split("elseif updateAll",1)[1].split("else",1)[0]

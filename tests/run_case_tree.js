@@ -46,7 +46,11 @@ find('branch')[0].oncontextmenu(rightClick);
 assert.deepEqual(visible(),['updateBook']);
 find('branch')[1].oncontextmenu(rightClick);
 assert.deepEqual(visible(),['runSheet','updateSheet','updateBook']);
+const beforePick=bridge.Data;
 find('caption').find(el=>el.text==='Fault').onclick();
+assert.equal(bridge.Data,beforePick);
+find('leaf fail')[0].oncontextmenu(rightClick);
+menu.onclick({target:{dataset:{action:'view'}}});
 assert.equal(JSON.parse(bridge.Data).action,'view');
 assert.deepEqual(JSON.parse(bridge.Data).checked,[1,2]);
 for(const action of actions){
@@ -59,6 +63,11 @@ for(const action of actions){
 }
 input.value='';input.oninput();
 assert(find('group')[0].hidden);
+find('leaf pass')[0].oncontextmenu(rightClick);
+menu.onclick({target:{dataset:{action:'report'}}});
+assert.equal(JSON.parse(bridge.Data).name,'PowerON');
+assert.equal(find('leaf fail')[0].dataset.active,'true');
+assert.equal(find('leaf pass')[0].dataset.active,'false');
 assert(!find('caseCheck')[2].checked);
 bridge.Data=JSON.stringify({...data,rows:rows.slice(0,1),busy:true,project:'b'});
 bridge.receive();

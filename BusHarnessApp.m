@@ -60,13 +60,16 @@ runCancelButton = uibutton(headerGrid, 'Text', 'Stop', 'Enable', 'off', ...
     'ButtonPushedFcn', @requestCancel);
 menuButton = uibutton(headerGrid,'Text','…','FontSize',20,'Tooltip','Settings and project commands', ...
     'ButtonPushedFcn',@showSettings);
-body = uigridlayout(layout,[2 2],'ColumnWidth',{'1x','2x'},'RowHeight',{'1x',0}, ...
-    'Padding',[0 0 0 0],'ColumnSpacing',6,'RowSpacing',0);
-explorer = uigridlayout(body,[2 1],'RowHeight',{'1x',200},'Padding',[0 0 0 0],'RowSpacing',5);
+% Each split stores the fraction occupied by the left or bottom pane.
+paneShares = [1/3 0.36 0.5 0.4];
+body = uigridlayout(layout,[3 3],'ColumnWidth',{'1x',7,'2x'},'RowHeight',{'1x',0,0}, ...
+    'Padding',[0 0 0 0],'ColumnSpacing',0,'RowSpacing',0);
+explorer = uigridlayout(body,[3 1],'RowHeight',{'1x',0,0},'Padding',[0 0 0 0],'RowSpacing',0);
 viewerPanel = uipanel(body,'Title','Test Viewer','FontWeight','bold');
-logSplit = uigridlayout(body,[1 2],'Padding',[0 4 0 0],'Visible','off');
-logSplit.Layout.Row = 2;
-logSplit.Layout.Column = [1 2];
+viewerPanel.Layout.Column = 3;
+logSplit = uigridlayout(body,[1 3],'Padding',[0 0 0 0],'ColumnSpacing',0,'Visible','off');
+logSplit.Layout.Row = 3;
+logSplit.Layout.Column = [1 3];
 settings = uifigure('Name','Settings','Visible','off','Position',[95 45 935 655], ...
     'Color',paper,'CloseRequestFcn',@hideSettings);
 app.DeleteFcn = @(~,~) delete(settings);
@@ -177,8 +180,10 @@ testcaseRows = uihtml(testcaseGrid,'HTMLSource', ...
     'DataChangedFcn',@handleTreeAction);
 testcaseRows.Layout.Row = 2;
 signalsPanel = uipanel(explorer,'Title','Signals','FontWeight','bold');
+signalsPanel.Layout.Row = 3;
+signalsPanel.Visible = 'off';
 testLog = uipanel(logSplit,'Title','Run Log','FontWeight','bold');
-testLog.Layout.Column = 2;
+testLog.Layout.Column = 3;
 testLogLayout = uigridlayout(testLog,[3 1],'RowHeight',{30,24,'1x'}, ...
     'Padding',[10 6 10 10],'RowSpacing',4);
 runMonitorBar = uigridlayout(testLogLayout,[1 3], ...
@@ -204,6 +209,10 @@ buildElapsedLabel = uilabel(resultsGrid, 'Text', 'Build elapsed: 00:00:00', ...
 buildLogArea = uitextarea(resultsGrid, 'Editable', 'off', ...
     'Value', {'Ready to build a harness.'});
 results.Layout.Column = 1;
+dividers = [makeDivider(body,1,2), makeDivider(body,2,[1 3]), ...
+    makeDivider(logSplit,1,2), makeDivider(explorer,2,1)];
+app.WindowButtonDownFcn = @beginPaneDrag;
+paneDrag = [];
 dataViewer = testDataViewer(viewerPanel,@appendTestLog,signalsPanel);
 progressPanel = uipanel(layout,'BorderType','none','BackgroundColor',paper);
 progressPanel.Layout.Row = 4;
@@ -221,7 +230,7 @@ progressPercent = uilabel(progressLayout,'Text','0%', ...
 updateProjectView();
 renderRunLog();
 setBusy(false);
-dataViewer.clear();
+clearSignalView();
 
     function showSettings(~,~)
         if busy, return; end
@@ -243,28 +252,116 @@ dataViewer.clear();
         end
     end
 
+    function bar = makeDivider(parent,row,col)
+        bar = uipanel(parent,'BorderType','none','BackgroundColor',[0.76 0.80 0.85]);
+        bar.Layout.Row = row;
+        bar.Layout.Column = col;
+    end
+
+    function clearSignalView()
+        activeCase = "";
+        dataViewer.clear();
+        arrangePanes();
+    end
+
+    function sizes = paneSizes(index,shown)
+        leftRight = index == 1 || index == 3;
+        if ~shown
+            sizes = {'1x',0,0};
+            if leftRight, sizes = fliplr(sizes); end
+            return
+        end
+        weight = round(10000 * paneShares(index));
+        sizes = {sprintf('%dx',weight),7,sprintf('%dx',10000-weight)};
+        if ~leftRight, sizes = fliplr(sizes); end
+    end
+
+    function arrangePanes()
+        withExplorer = strcmp(explorer.Visible,'on');
+        withLogs = strcmp(logSplit.Visible,'on');
+        withSignals = activeCase ~= "";
+        body.ColumnWidth = paneSizes(1,withExplorer);
+        body.RowHeight = paneSizes(2,withLogs);
+        logSplit.ColumnWidth = paneSizes(3,true);
+        explorer.RowHeight = paneSizes(4,withSignals);
+        signalsPanel.Visible = withSignals;
+        dividers(1).Visible = withExplorer;
+        dividers(2).Visible = withLogs;
+        dividers(3).Visible = withLogs;
+        dividers(4).Visible = withExplorer && withSignals;
+    end
+
+    function beginPaneDrag(~,~)
+        if ~isempty(paneDrag) || ~strcmp(app.SelectionType,'normal'), return; end
+        pt = app.CurrentPoint;
+        for k = 1:numel(dividers)
+            if strcmp(dividers(k).Visible,'off'), continue; end
+            rect = getpixelposition(dividers(k),true);
+            offset = pt - rect(1:2);
+            if any(offset < 0) || any(offset > rect(3:4)), continue; end
+            % Figure coordinates increase rightwards and upwards.
+            dim = 1 + ismember(k,[2 4]);
+            first = {testcases,results,results,signalsPanel};
+            second = {viewerPanel,viewerPanel,testLog,testcases};
+            extent = first{k}.Position(dim+2);
+            total = extent + second{k}.Position(dim+2);
+            if total <= 0, return; end
+            paneDrag = struct('index',k,'dim',dim,'start',pt(dim),'extent',extent,'total',total);
+            paneDrag.motion = app.WindowButtonMotionFcn;
+            paneDrag.up = app.WindowButtonUpFcn;
+            paneDrag.pointer = app.Pointer;
+            app.WindowButtonUpFcn = @endPaneDrag;
+            app.WindowButtonMotionFcn = @movePaneDrag;
+            app.Pointer = 'fleur';
+            dividers(k).BackgroundColor = blue;
+            return
+        end
+    end
+
+    function movePaneDrag(~,~)
+        if isempty(paneDrag), return; end
+        d = paneDrag;
+        minimum = [210 340; 115 220; 190 245; 110 100];
+        limits = min(minimum(d.index,:),0.45*d.total);
+        pixels = d.extent + app.CurrentPoint(d.dim) - d.start;
+        paneShares(d.index) = max(limits(1),min(d.total-limits(2),pixels)) / d.total;
+        switch d.index
+            case 1, body.ColumnWidth = paneSizes(1,true);
+            case 2, body.RowHeight = paneSizes(2,true);
+            case 3, logSplit.ColumnWidth = paneSizes(3,true);
+            case 4, explorer.RowHeight = paneSizes(4,true);
+        end
+    end
+
+    function endPaneDrag(~,~)
+        if isempty(paneDrag), return; end
+        app.WindowButtonMotionFcn = paneDrag.motion;
+        app.WindowButtonUpFcn = paneDrag.up;
+        app.Pointer = paneDrag.pointer;
+        dividers(paneDrag.index).BackgroundColor = [0.76 0.80 0.85];
+        paneDrag = [];
+    end
+
     function toggleExplorer(~,~)
         if strcmp(explorer.Visible,'on')
             explorer.Visible = 'off';
-            body.ColumnWidth = {0,'1x'};
             explorerToggle.Text = 'Show Explorer';
         else
-            body.ColumnWidth = {'1x','2x'};
             explorer.Visible = 'on';
             explorerToggle.Text = 'Hide Explorer';
         end
+        arrangePanes();
     end
 
     function toggleLog(~,~)
         if strcmp(logSplit.Visible,'on')
             logSplit.Visible = 'off';
-            body.RowHeight = {'1x',0};
             logToggle.Text = 'Show Execution Log';
         else
-            body.RowHeight = {'1x',195};
             logSplit.Visible = 'on';
             logToggle.Text = 'Hide Execution Log';
         end
+        arrangePanes();
     end
 
     function updateProjectView()
@@ -412,8 +509,7 @@ dataViewer.clear();
         projectRoot = root;
         projectFile = file;
         project = data;
-        activeCase = "";
-        dataViewer.clear();
+        clearSignalView();
         lastInfo = [];
         reportResult = [];
         runCatalog = runCatalog([]);
@@ -666,8 +762,7 @@ dataViewer.clear();
         previousRun = testcaseList.Data;
         selectedRun = previousRun.TestCase(previousRun.Selected);
         if isempty(excelPaths)
-            activeCase = "";
-            dataViewer.clear();
+            clearSignalView();
             testcaseList.Data = emptyTestcaseTable();
             renderRunTestcaseRows();
             testcaseCount.Text = 'Select an Excel file to import test cases.';
@@ -690,8 +785,7 @@ dataViewer.clear();
                 end
             end
             if activeCase ~= "" && ~any(current == activeCase)
-                activeCase = "";
-                dataViewer.clear();
+                clearSignalView();
             end
             runCatalog = newCatalog;
             runVerdicts = verdicts;
@@ -818,15 +912,15 @@ dataViewer.clear();
             sameBook = reshape(string({runCatalog.File}),[],1) == runCatalog(idx).File;
             sameSheet = sameBook & reshape(string({runCatalog.Sheet}),[],1) == runCatalog(idx).Sheet;
             switch string(request.action)
-                case {"view","report"}
+                case "view"
                     scenarios = harnessScenarioNames(rows.TestCase);
-                    activeCase = rows.TestCase(idx);
                     file = fullfile(projectRoot,project.ScenarioFile);
-                    if strcmp(request.action,'report')
-                        dataViewer.report(scenarios(idx),activeCase,file);
-                    else
-                        dataViewer.select(scenarios(idx),activeCase,file);
-                    end
+                    activeCase = rows.TestCase(idx);
+                    arrangePanes();
+                    dataViewer.select(scenarios(idx),activeCase,file);
+                case "report"
+                    scenarios = harnessScenarioNames(rows.TestCase);
+                    dataViewer.report(scenarios(idx),rows.TestCase(idx));
                 case "runSheet"
                     if strcmp(char(runTestButton.Enable),'on')
                         runCases(rows.TestCase(sameSheet));
@@ -901,8 +995,7 @@ dataViewer.clear();
             runVerdicts(idx) = "";
             reportResult = [];
             updateReportButton();
-            activeCase = "";
-            dataViewer.clear();
+            clearSignalView();
             dataViewer.setExcelInputs(excelPaths,commonPaths);
             appendTestLog("Updated MAT scenarios: " + strjoin(scenarios(idx),", ") + ...
                 ". Other scenarios unchanged. Signal Editor runtime cache not verified.");
@@ -1086,8 +1179,7 @@ dataViewer.clear();
             readTestcaseNames();
             % Test results/plots refer to the previous MAT data and become
             % stale after either a MAT update or a full harness rebuild.
-            activeCase = "";
-            dataViewer.clear();
+            clearSignalView();
             reportResult = [];
             updateReportButton();
             removeTemp(mergedBackup);
@@ -1548,9 +1640,7 @@ dataViewer.clear();
             setRunStatus('Running');
             stepProgress(40,'Running Test Manager (duration not measurable by API)');
             checkCancel();
-            preferredCase = activeCase;
-            activeCase = "";
-            dataViewer.clear();
+            clearSignalView();
             runVerdicts(rows.Selected) = "";
             renderRunTestcaseRows();
             startRunMonitor(harness);
@@ -1708,10 +1798,6 @@ dataViewer.clear();
                     end
                 end
                 dataViewer.setResults(recorded, scenarioPath, modelSampleTime(harness), integration, tolerance, floatingPaths);
-                activeIdx = find(rows.Selected & rows.TestCase == preferredCase,1);
-                if isempty(activeIdx), activeIdx = find(rows.Selected,1); end
-                activeCase = rows.TestCase(activeIdx);
-                dataViewer.select(names(activeIdx),activeCase,scenarioPath);
             catch dataFailure
                 appendTestLog(buildFailureLines(dataFailure, 'Data viewer'));
             end

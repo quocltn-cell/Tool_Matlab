@@ -86,7 +86,7 @@ uibutton(zoomBar,'Text','Fit Y', ...
 focusLabel = uilabel(zoomBar,'Text','Cursor | plot 1', ...
     'FontColor',ink,'FontSize',10, ...
     'Tooltip','Select a subplot by clicking it; drag to zoom using the chosen pointer');
-diagnosticLabel = uilabel(rightGrid,'Text','Select a testcase to display its signals.', ...
+diagnosticLabel = uilabel(rightGrid,'Text','Right-click a testcase and choose View Signals.', ...
     'FontColor',ink,'FontSize',11);
 % Only the signal rows scroll. The time ruler stays below the viewport.
 stackHost = uipanel(rightGrid,'BorderType','none','AutoResizeChildren','off');
@@ -173,20 +173,21 @@ dragState = struct('Active',false,'Axis',[], ...
         displayCase(string(name));
     end
 
-    function showReport(name,excelName,file)
-        selectScenario(name,excelName,file);
+    function showReport(name,excelName)
         idx = find(strcmp({state.Results.Name},name),1);
         if isempty(idx)
             uialert(viewerFigure,'Run this testcase to view its report.','Testcase report','Icon','info');
             return
         end
         item = state.Results(idx);
-        labels = repmat("Unchecked / unavailable",numel(outputNames),1);
-        labels(outputColors > 0) = "Pass";
-        labels(outputColors < 0) = "Fail";
+        reportNames = namesForOutput(name,excelName);
+        reportColors = outputRowColors(reportNames,string(name));
+        labels = repmat("Unchecked / unavailable",numel(reportNames),1);
+        labels(reportColors > 0) = "Pass";
+        labels(reportColors < 0) = "Fail";
         summary = ["Testcase: " + string(excelName); "Run: " + string(item.Status)];
         if state.Integration, summary(end+1,1) = "Output: " + string(item.OutputStatus); end
-        summary = [summary; outputNames(:) + " — " + labels];
+        summary = [summary; reportNames(:) + " — " + labels];
         if isempty(item.Signals), summary(end+1,1) = string(item.Diagnostic); end
         uialert(viewerFigure,char(strjoin(summary,newline)),'Testcase report','Icon','info');
     end
@@ -338,19 +339,18 @@ dragState = struct('Active',false,'Axis',[], ...
         inputList.ColumnName = {'Plot',sprintf('Input Signals (Excel)  %d / %d',height(rows),numel(inputNames))};
     end
 
-    function updateOutputChoices()
-        v = view;
+    function names = namesForOutput(caseName,excelName)
         names = strings(0,1);
         for n = 1:numel(state.ExcelOutputs)
-            if strcmp(string(state.ExcelOutputs(n).Name),string(state.ExcelName))
+            if strcmp(string(state.ExcelOutputs(n).Name),string(excelName))
                 names = reshape(string(state.ExcelOutputs(n).Signals),[],1);
                 break
             end
         end
         % If no workbook output rows are found, expose the expected
         % signals from the Signal Editor instead of a permanently empty list.
-        if isempty(names) && ~isempty(state.SelectedCase)
-            [expected,~] = cachedScenario(state.SelectedCase);
+        if isempty(names) && ~isempty(caseName)
+            [expected,~] = cachedScenario(caseName);
             for i=1:numel(expected)
                 raw = string(expected(i).Name);
                 if contains(lower(raw),'_exp')
@@ -360,14 +360,19 @@ dragState = struct('Active',false,'Axis',[], ...
             names = unique(names,'stable');
         end
         if isempty(names) && ~isempty(state.Results)
-            idx = find(strcmp({state.Results.Name},state.SelectedCase),1);
+            idx = find(strcmp({state.Results.Name},caseName),1);
             if ~isempty(idx)
                 names = unique(reshape(string({state.Results(idx).Signals.Name}),[],1),'stable');
             end
         end
+    end
+
+    function updateOutputChoices()
+        v = view;
+        names = namesForOutput(state.SelectedCase,state.ExcelName);
         state.OutputChoices = intersect(state.OutputChoices,names,'stable');
         outputNames = names;
-        outputColors = outputRowColors(names);
+        outputColors = outputRowColors(names,string(state.SelectedCase));
         filterOutputList(v.SignalSearch.Value);
     end
 
@@ -386,7 +391,7 @@ dragState = struct('Active',false,'Axis',[], ...
         end
     end
 
-    function colors = outputRowColors(names)
+    function colors = outputRowColors(names,caseName)
         % Color every Excel output row independently of Plot selection.
         % Red: a sample fails its expected comparison. Green: all checked samples
         % match. Missing, ambiguous or unchecked waveforms stay neutral.
@@ -394,7 +399,6 @@ dragState = struct('Active',false,'Axis',[], ...
         try
             names = reshape(string(names),[],1);
             if isempty(names) || isempty(state.Results), return; end
-            caseName = string(state.SelectedCase);
             resultIndex = find(strcmp(string({state.Results.Name}),caseName),1);
             if isempty(resultIndex), return; end
             [expected,~,comparisons] = cachedScenario(caseName);
@@ -509,7 +513,7 @@ dragState = struct('Active',false,'Axis',[], ...
         end
         if isempty(state.SelectedCase)
             v.Diagnostic.Text = 'No testcase selected.';
-            showMessage(v,'Select a testcase in Test Explorer to view signals.');
+            showMessage(v,'Right-click a testcase and choose View Signals.');
             return
         end
         chosen = string(state.SelectedCase);

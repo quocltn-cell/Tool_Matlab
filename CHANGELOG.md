@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [2.2.0] - 2026-12-18
+
+### Added
+- Show Input and Output only through View Signals and add draggable workspace and log dividers
+
 ## [2.1.0] - 2026-12-18
 
 ### Added

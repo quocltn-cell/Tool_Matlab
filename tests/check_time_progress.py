@@ -5,7 +5,7 @@ s = (root/'BusHarnessApp.m').read_text(encoding='utf-8')
 fmt = (root/'formatElapsedHMS.m').read_text(encoding='utf-8')
 assert "layout = uigridlayout(app, [4 1]);" in s
 assert "layout.RowHeight = {48,'1x',60,28};" in s
-assert "body.RowHeight = {'1x',195}" in s
+assert "body.RowHeight = paneSizes(2,withLogs)" in s
 assert "progressPanel.Layout.Row = 4;" in s
 assert "progressBar = uigauge(progressLayout,'linear'" in s
 assert "'Limits',[0 100],'Value',0" in s
