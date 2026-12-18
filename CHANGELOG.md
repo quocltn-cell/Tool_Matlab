@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [2.2.2] - 2026-12-18
+
+### Fixed
+- Center a larger red SVG remove icon in each waveform row
+
 ## [2.2.1] - 2026-12-18
 
 ### Fixed
