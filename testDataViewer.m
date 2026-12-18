@@ -21,8 +21,8 @@ scenarioCache = struct('Name',{},'Modified',{},'Bytes',{},'Signals',{}, ...
 outputNames = strings(0,1);
 outputColors = zeros(0,1);
 inputNames = strings(0,1);
-rightGrid = uigridlayout(parent,[5 1],'RowHeight',{32,28,30,20,'1x'}, ...
-    'Padding',[6 5 6 5],'RowSpacing',3);
+rightGrid = uigridlayout(parent,[6 1],'RowHeight',{30,26,28,18,'1x',34}, ...
+    'Padding',[4 2 4 3],'RowSpacing',0);
 heading = uigridlayout(rightGrid,[1 4],'ColumnWidth',{'1x',152,92,90},'Padding',[0 0 0 0]);
 caseTitle = uilabel(heading,'Text','No testcase selected','FontWeight','bold','FontSize',15,'FontColor',ink);
 info = uilabel(heading,'Text','','FontColor',ink);
@@ -88,8 +88,18 @@ focusLabel = uilabel(zoomBar,'Text','Cursor | plot 1', ...
     'Tooltip','Select a subplot by clicking it; drag to zoom using the chosen pointer');
 diagnosticLabel = uilabel(rightGrid,'Text','Select a testcase to display its signals.', ...
     'FontColor',ink,'FontSize',11);
-scroll = uigridlayout(rightGrid,[1 1],'Scrollable','on', ...
-    'Padding',[4 4 4 4]);
+% Only the signal rows scroll. The time ruler stays below the viewport.
+stackHost = uipanel(rightGrid,'BorderType','none','AutoResizeChildren','off');
+scroll = uigridlayout(stackHost,[1 1],'Scrollable','on','Padding',[0 0 0 0], ...
+    'RowSpacing',0,'BackgroundColor',[1 1 1]);
+timeHost = uipanel(rightGrid,'BorderType','none','AutoResizeChildren','off', ...
+    'BackgroundColor',[1 1 1],'Visible','off');
+timeAxis = uiaxes(timeHost,'Units','pixels','YTick',[],'YColor','none', ...
+    'FontSize',10,'Box','off','Tag','SharedTimeAxis');
+timeAxis.Toolbar.Visible = 'off';
+disableDefaultInteractivity(timeAxis);
+timeAxis.XLabel.String = 'Time (s)';
+minRowHeight = 84;
 view = struct('Info',info,...
     'SignalList',signalList, ...
     'SignalSearch',signalSearch,'Cursor',cursor,'CursorTime',cursorTime,'Scroll',scroll, ...
@@ -98,6 +108,8 @@ view = struct('Info',info,...
     'Axes',{{}},'DataYLimits',zeros(0,2),'FullXLim',[0 1], ...
     'FocusedAxis',1,'Focus',focusLabel,'ZoomMode',zoomPicker,'Pointer','Cursor', ...
     'CursorValue',0);
+stackHost.SizeChangedFcn = @(~,~) sizeStack();
+timeHost.SizeChangedFcn = @(~,~) alignTimeAxis();
 viewer.select = @selectScenario;
 viewer.report = @showReport;
 viewer.setResults = @setResults;
@@ -477,6 +489,12 @@ dragState = struct('Active',false,'Axis',[], ...
     function renderSignals()
         v = view;
         if dragState.Active, endZoomDrag(false); end
+        previousFullX = v.FullXLim;
+        previousX = [];
+        if ~isempty(v.Axes) && isgraphics(v.Axes{1})
+            previousX = xlim(v.Axes{1});
+        end
+        timeHost.Visible = 'off';
         delete(v.Scroll.Children);
         v.Traces = {}; v.Markers = {}; v.Readouts = {};
         v.CurrentSignals = [];
@@ -590,9 +608,9 @@ dragState = struct('Active',false,'Axis',[], ...
         % Layout must explicitly contain one row per plot. Assigning a
         % child to row k in a 1-row grid can fail on some MATLAB releases.
         n = numel(traces);
-        v.Scroll.RowHeight = repmat({144},1,n);
+        v.Scroll.RowHeight = repmat({minRowHeight},1,n);
         v.Scroll.ColumnWidth = {'1x'};
-        v.Scroll.RowSpacing = 1;
+
         plotted = 0;
         failures = strings(0,1);
         goodSignals = cell(0,1);
@@ -604,24 +622,29 @@ dragState = struct('Active',false,'Axis',[], ...
                 s = traces{k};
                 prefix = "Output | ";
                 if isfield(s,'Time'), prefix = "Input | "; end
-                p = uipanel(v.Scroll,'BorderType','none','BackgroundColor',[1 1 1]);
+                p = uipanel(v.Scroll,'BorderType','none','AutoResizeChildren','off', ...
+                    'BackgroundColor',[1 1 1]);
                 p.Layout.Row = plotted + 1;
                 p.Layout.Column = 1;
                 plotStep = 'creating axes';
-                g = uigridlayout(p,[2 2],'RowHeight',{22,'1x'},'ColumnWidth',{'1x',70}, ...
-                    'BackgroundColor',[1 1 1],'Padding',[5 1 5 0],'RowSpacing',0);
-                titleText = char(prefix + string(s.Name));
-                uilabel(g,'Text',titleText,'Tooltip',titleText,'FontWeight','bold','FontColor',ink);
-                uibutton(g,'Text','Remove','ButtonPushedFcn',@(~,~) ...
-                    runDataAction("Remove waveform",@() removePlot(s)));
-                plotArea = uipanel(g,'AutoResizeChildren','off','BorderType','none','BackgroundColor',[1 1 1]);
-                plotArea.Layout.Row = 2;
-                plotArea.Layout.Column = [1 2];
-                ax = uiaxes(plotArea,'Units','pixels');
-                plotArea.SizeChangedFcn = @(src,~) alignAxis(src,ax);
-                alignAxis(plotArea,ax);
+                ax = uiaxes(p,'Units','pixels','FontSize',10,'Tag','SignalAxis');
                 ax.NextPlot = 'add';
-                if k == n, ax.XLabel.String = 'Time (s)'; end
+                % Keep vertical grid lines but draw tick labels only on the ruler.
+                ax.XTickLabel = {};
+                ax.XAxis.Exponent = 0;
+                ax.TickLength = [0 0];
+                titleText = char(prefix + string(s.Name));
+                leaf = regexprep(char(s.Name),'^.*[./]','');
+                if isfield(s,'Time'), kind = 'Input'; else, kind = 'Output'; end
+                uilabel(p,'Text',kind,'Position',[26 3 48 19],'FontSize',10,'FontColor',[0.35 0.40 0.48]);
+                caption = uilabel(p,'Text',leaf,'Tooltip',titleText,'WordWrap','on', ...
+                    'FontSize',10,'FontWeight','bold','FontColor',ink);
+                uibutton(p,'Text','×','Position',[3 3 19 19],'FontSize',14, ...
+                    'FontWeight','bold','FontColor',[0.80 0.08 0.12], ...
+                    'BackgroundColor',[1 1 1],'Tooltip',['Remove ' titleText], ...
+                    'ButtonPushedFcn',@(~,~) runDataAction("Remove waveform",@() removePlot(s)));
+                p.SizeChangedFcn = @(src,~) alignAxis(src,ax,caption);
+                alignAxis(p,ax,caption);
                 ax.XGrid = 'on'; ax.YGrid = 'on';
                 ax.GridColor = [0.78 0.81 0.85];
                 ax.GridAlpha = 0.45;
@@ -687,7 +710,7 @@ dragState = struct('Active',false,'Axis',[], ...
                 end
                 yl = ylim(ax);
                 if any(~isfinite(yl)) || yl(1)==yl(2), yl = [0 1]; end
-                marker = line(ax,[0 0],yl,'Color',[0.15 0.18 0.22], ...
+                marker = line(ax,[0 0],yl,'Color',[0.08 0.09 0.11],'Tag','TimeCursor', ...
                     'LineWidth',1,'HitTest','off','PickableParts','none');
                 % Some MATLAB UIAxes versions reject text() on certain
                 % signal types. Degrade gracefully: the waveform remains.
@@ -760,14 +783,14 @@ dragState = struct('Active',false,'Axis',[], ...
         v.FocusedAxis = 1;
         v.Focus.Text = sprintf('%s | plot 1/%d',char(v.Pointer),plotted);
         view = v;
-        for axidx=1:numel(v.Markers)
-            marker = v.Markers{axidx};
-            if ~isempty(marker) && isvalid(marker)
-                ax = ancestor(marker,'axes');
-                if ~isempty(ax) && isvalid(ax)
-                    xlim(ax,[plotStart plotEnd]);
-                end
-            end
+        sizeStack();
+        timeHost.Visible = 'on';
+        alignTimeAxis();
+        if ~isempty(previousX) && previousX(1) >= plotStart && previousX(2) <= plotEnd && ...
+                ~isequal(previousX,previousFullX)
+            setSharedX(previousX);
+        else
+            setSharedX(v.FullXLim);
         end
         v.Cursor.Limits = [plotStart plotEnd];
 
@@ -791,13 +814,40 @@ dragState = struct('Active',false,'Axis',[], ...
         end
     end
 
-    function alignAxis(panel,ax)
-        if ~isvalid(ax), return; end
+    function sizeStack()
+        count = numel(view.Axes);
+        if count == 0 || ~isvalid(view.Axes{1}), return; end
+        % Fill spare height for a few plots and scroll only below the minimum.
+        if stackHost.Position(4) >= minRowHeight * count
+            heights = repmat({'1x'},1,count);
+        else
+            heights = repmat({minRowHeight},1,count);
+        end
+        if ~isequal(scroll.RowHeight,heights), scroll.RowHeight = heights; end
+        alignTimeAxis();
+    end
+
+    function alignAxis(panel,ax,caption)
+        if ~isvalid(ax) || ~isvalid(caption), return; end
         bounds = panel.Position;
-        ax.InnerPosition = [76 36 max(1,bounds(3)-110) max(1,bounds(4)-44)];
+        labelWidth = min(126,max(64,round(0.16*bounds(3))));
+        caption.Position = [4 22 labelWidth-5 max(1,bounds(4)-24)];
+        left = labelWidth + 52;
+        % No top/bottom insets: cursor segments meet at the row boundaries.
+        ax.InnerPosition = [left 1 max(1,bounds(3)-left-26) max(1,bounds(4))];
+        alignTimeAxis();
+    end
+
+    function alignTimeAxis()
+        if isempty(view.Axes) || ~isvalid(view.Axes{1}) || ~isvalid(timeAxis), return; end
+        % Measure the real plot width after any vertical scrollbar appears.
+        pos = view.Axes{1}.InnerPosition;
+        target = [pos(1) 32 pos(3) 1];
+        if ~isequal(timeAxis.InnerPosition,target), timeAxis.InnerPosition = target; end
     end
 
     function showMessage(v,message)
+        timeHost.Visible = 'off';
         delete(v.Scroll.Children);
         v.Scroll.RowHeight = {'1x'};
         v.Scroll.ColumnWidth = {'1x'};
@@ -1004,6 +1054,7 @@ dragState = struct('Active',false,'Axis',[], ...
 
     function setSharedX(limits)
         v = view;
+        xlim(timeAxis,limits);
         for index = 1:numel(v.Axes)
             if isgraphics(v.Axes{index})
                 xlim(v.Axes{index},limits);
@@ -1208,16 +1259,26 @@ if ~isscalar(value) || ~isfinite(value)
     tag.String = '';
     return
 end
-tag.Position = [double(t) double(value) 0];
 % Place labels inside the axes when the cursor approaches the right edge.
 ax = ancestor(tag,'axes');
 if ~isempty(ax) && isvalid(ax)
+    % Keep both readouts visible on short rows without moving the trace.
+    lim = ax.YLim;
+    inset = min(0.40,18/max(1,ax.InnerPosition(4))) * diff(lim);
+    y = min(max(double(value),lim(1)+inset),lim(2)-inset);
     span = diff(ax.XLim);
+    if t < ax.XLim(1) || t > ax.XLim(2)
+        tag.String = '';
+        return
+    end
+    gap = 4*span/max(1,ax.InnerPosition(3));
     if span > 0 && t > ax.XLim(1) + 0.82*span
         tag.HorizontalAlignment = 'right';
+        gap = -gap;
     else
         tag.HorizontalAlignment = 'left';
     end
+    tag.Position = [double(t)+gap y 0];
 end
 tag.String = sprintf(formatStr,double(value));
 end
