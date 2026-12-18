@@ -1178,6 +1178,9 @@ clearSignalView();
                 buildLogArea.Value = {'Build Harness Successful'; ...
                     char(sprintf('Testcase import successful: %d', total)); ...
                     'Testcase import fail: 0'};
+                if ~isempty(info.FastRestartDisabled)
+                    appendLog("Fast Restart disabled before rebuild: " + strjoin(info.FastRestartDisabled,", "));
+                end
             end
             statusLabel.Text = char(operation + " successful");
             if reload && isfield(info,'AddedScenarios') && ~isempty(info.AddedScenarios)
@@ -2677,18 +2680,11 @@ for k = 1:numel(loaded)
     end
 end
 oldModels = unique(oldModels,'stable');
+released = strings(0,1);
 for k = 1:numel(oldModels)
-    name = char(oldModels(k));
-    if ~bdIsLoaded(name)
-        continue
-    end
-    if ~strcmp(get_param(name,'SimulationStatus'),'stopped')
-        error('BusHarness:RunningHarness', ...
-            'Stop simulation of harness "%s" before Build Harness.',name);
-    end
-    if strcmp(get_param(name,'Dirty'),'on')
-        error('BusHarness:UnsavedHarness', ...
-            'Harness "%s" has unsaved changes. Save or discard them before Build Harness.',name);
+    checkCancel();
+    if prepareHarnessForBuild(char(oldModels(k)),inputFolder)
+        released(end+1,1) = oldModels(k); %#ok<AGROW>
     end
 end
 % Collect only files belonging to generated harnesses, including orphan
@@ -2720,6 +2716,7 @@ buildStarted = false;
 try
     info = createBusTestHarness(modelFile,string(base),excelPaths,string(inputFolder),"","", ...
         checkCancel, selectedCases, @prepareReplacement);
+    info.FastRestartDisabled = released;
 catch failure
     % Remove any partial new model and MAT so the original can be restored.
     if buildStarted && bdIsLoaded(base)
@@ -2773,6 +2770,8 @@ end
         publishMergedWorkbook();
         for oldName = reshape(oldModels,1,[])
             if bdIsLoaded(char(oldName))
+                % Validation can run model callbacks. Recheck before discarding the old model.
+                prepareHarnessForBuild(char(oldName),inputFolder);
                 close_system(char(oldName),0);
             end
         end
@@ -2790,6 +2789,37 @@ end
         end
         buildStarted = true;
     end
+end
+
+function disabled = prepareHarnessForBuild(name,inputFolder)
+% Release an idle Fast Restart session before inspecting the referenced model.
+% Run Test will reapply the user's preference to the replacement harness.
+disabled = false;
+if ~bdIsLoaded(name), return; end
+file = get_param(name,'FileName');
+if isempty(file) || ~strcmpi(fileparts(file),char(inputFolder))
+    error('BusHarness:WrongHarness', ...
+        'Loaded harness "%s" is outside "%s". Close it before Build Harness.',name,inputFolder);
+end
+status = get_param(name,'SimulationStatus');
+if ~any(strcmpi(status,{'stopped','initialized','compiled'}))
+    error('BusHarness:RunningHarness', ...
+        'Harness "%s" is "%s". Finish the active simulation before Build Harness.',name,status);
+end
+if strcmpi(get_param(name,'FastRestart'),'on')
+    set_param(name,'FastRestart','off');
+    disabled = true;
+end
+status = get_param(name,'SimulationStatus');
+if ~strcmpi(status,'stopped') || ~strcmpi(get_param(name,'FastRestart'),'off')
+    error('BusHarness:RunningHarness', ...
+        'Cannot rebuild "%s". SimulationStatus=%s, FastRestart=%s. Stop the simulation first.', ...
+        name,status,get_param(name,'FastRestart'));
+end
+if strcmp(get_param(name,'Dirty'),'on')
+    error('BusHarness:UnsavedHarness', ...
+        'Harness "%s" has unsaved changes. Save or discard them before Build Harness.',name);
+end
 end
 
 function [harness, model, active, scenarios] = testHarnessScenarios(file)

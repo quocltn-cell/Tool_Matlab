@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [2.2.3] - 2026-12-18
+
+### Fixed
+- Disable idle Fast Restart before Build Harness and keep the saved Run Test preference
+
 ## [2.2.2] - 2026-12-18
 
 ### Fixed
