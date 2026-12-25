@@ -2,6 +2,11 @@
 
 Significant changes are recorded here in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) style and versions follow [SemVer](https://semver.org/).
 
+## [2.4.1] - 2026-12-25
+
+### Fixed
+- Keep testcase inspection available during full runs and restore all actions on completion
+
 ## [2.4.0] - 2026-12-18
 
 ### Added

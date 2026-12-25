@@ -1,6 +1,8 @@
-# Simulink Testing v2.4.0
+# Simulink Testing v2.4.1
 
 ## Workspace
+
+During Run Selected, the ⋯ menu and right-click still offer View Signals and View Report after run. The latest requested report opens when the batch finishes. MATLAB may delay clicks while Test Manager is executing synchronously. Selection, editing and launching another run stay locked. The full menu returns when the run ends.
 
 While the tool is idle, switching Fast Restart on or off in the current harness updates the Settings checkbox within the next polling cycle (normally 0.5 seconds). Run Test applies this value to Test Manager. Save Project stores it. Temporary changes made by Build Harness leave the run preference intact.
 
@@ -11,6 +13,10 @@ Use **Build Harness** and **Build Test** to prepare a new project. **Update Test
 Right-click a testcase or open its ⋯ menu and choose **View Signals** to reveal Input and Output. Clicking names only highlights rows. **View Report** leaves the current plots unchanged. After a new run, use **View Signals** to inspect the results. Checkboxes control **Run Selected** independently. A workbook or sheet checkbox selects or clears all imported cases in that group, even when collapsed or filtered. A dash indicates a partial selection. Click the first testcase name, Shift-click the last, then tick or untick one checkbox in the highlighted range. Only visible cases in the range change. Shift-clicking a second checkbox also works. Right-click a case to view signals, view its latest run summary, run or update the case, open its harness, run or update the sheet, or update its workbook. Sheet and workbook commands include all imported cases in that group, including hidden rows. Updates validate the selected scenarios before one MAT update. **Generate Report** exports the latest Test Manager run.
 
 Select Input and Output signals in the lower left. Stacked plots share a vertical cursor, horizontal zoom and one time ruler fixed below the scrolling rows. Hover over a short name to see its full signal path. The red **×** at the lower left of each row deselects that signal and **Clear View** clears both plot selections. **Hide Explorer** expands the plots. The viewer shows the latest batch. Tree badges retain the last known verdict per case until invalidated.
+
+## v2.4.1 — Keep testcase inspection available during full runs and restore all actions on completion
+
+- Release type: **PATCH**.
 
 ## v2.4.0 — Combine harness and test messages in one full-width Execution Log and fix keyboard shortcuts in the single-screen viewer
 

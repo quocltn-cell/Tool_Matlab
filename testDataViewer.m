@@ -240,10 +240,8 @@ dragState = struct('Active',false,'Axis',[], ...
         state.ScenarioFile = char(scenarioFile);
         scenarioCache = scenarioCache([]);
         if nargin >= 3, state.SampleTime = double(sampleTime); end
-        state.SelectedCase = '';
-        state.ExcelName = '';
-        state.CheckedSignals = strings(0,1);
-        state.OutputChoices = strings(0,1);
+        % Run start clears stale results. Keep any signals explicitly
+        % opened during that run and redraw them against the new batch.
         state.PlotDiagnostic = '';
         safelyRebuildCases();
     end

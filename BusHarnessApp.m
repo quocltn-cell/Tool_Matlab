@@ -37,6 +37,8 @@ excelPaths = {};
 excelCases = struct('Name', {}, 'Rows', {}, 'DurationMs', {}, 'FirstRow', {}, 'LastRow', {});
 commonPaths = {};
 treeRevision = 0;
+runningCases = false;
+pendingReport = "";
 activeCase = "";
 runCatalog = struct('File',{},'Sheet',{},'Name',{});
 runVerdicts = strings(0,1);
@@ -909,23 +911,26 @@ start(restartTimer);
                 'checked',logical(rows.Selected(idx)),'status',char(runVerdicts(idx)));
         end
         payload = struct('revision',treeRevision,'active',char(activeCase),'project',char(projectFile), ...
-            'busy',logical(busy),'canRun',strcmp(char(runTestButton.Enable),'on'),'rows',{items});
+            'busy',logical(busy),'running',logical(runningCases),'canRun',strcmp(char(runTestButton.Enable),'on'),'rows',{items});
         testcaseRows.Data = jsonencode(payload);
     end
 
     function handleTreeAction(src,~)
-        if busy, return; end
         try
             request = jsondecode(src.Data);
             if ~isfield(request,'action') || request.revision ~= treeRevision, return; end
             rows = testcaseList.Data;
             idx = find(rows.TestCase == string(request.name));
             if numel(idx) ~= 1, return; end
-            rows.Selected = ismember((1:height(rows))',request.checked(:));
-            testcaseList.Data = rows;
-            refreshSelectAllButtons();
-            sameBook = reshape(string({runCatalog.File}),[],1) == runCatalog(idx).File;
-            sameSheet = sameBook & reshape(string({runCatalog.Sheet}),[],1) == runCatalog(idx).Sheet;
+            inspect = any(string(request.action) == ["view","report"]);
+            if busy && ~(runningCases && inspect), return; end
+            if ~inspect
+                rows.Selected = ismember((1:height(rows))',request.checked(:));
+                testcaseList.Data = rows;
+                refreshSelectAllButtons();
+                sameBook = reshape(string({runCatalog.File}),[],1) == runCatalog(idx).File;
+                sameSheet = sameBook & reshape(string({runCatalog.Sheet}),[],1) == runCatalog(idx).Sheet;
+            end
             switch string(request.action)
                 case "view"
                     scenarios = harnessScenarioNames(rows.TestCase);
@@ -934,6 +939,11 @@ start(restartTimer);
                     arrangePanes();
                     dataViewer.select(scenarios(idx),activeCase,file);
                 case "report"
+                    if runningCases
+                        pendingReport = rows.TestCase(idx);
+                        statusLabel.Text = char("Report after run: " + pendingReport);
+                        return
+                    end
                     scenarios = harnessScenarioNames(rows.TestCase);
                     dataViewer.report(scenarios(idx),rows.TestCase(idx));
                 case "runSheet"
@@ -1529,8 +1539,12 @@ start(restartTimer);
         end
         integration = verificationCode(integrationVerify.Value);
         beginProgress('Run Test','Preparing selected iterations');
+        pendingReport = "";
+        runningCases = true;
+        cleanup = onCleanup(@finishCaseRun); %#ok<NASGU>
+        clearSignalView();
+        runVerdicts(rows.Selected) = "";
         setBusy(true);
-        cleanup = onCleanup(@() setBusy(false)); %#ok<NASGU>
         reportResult = [];
         updateReportButton();
         testMessages = {sprintf('Preparing iterations (Integration verify: %s)...',integrationVerify.Value)};
@@ -1663,9 +1677,6 @@ start(restartTimer);
             setRunStatus('Running');
             stepProgress(40,'Running Test Manager (duration not measurable by API)');
             checkCancel();
-            clearSignalView();
-            runVerdicts(rows.Selected) = "";
-            renderRunTestcaseRows();
             startRunMonitor(harness);
             % TestCase.run is synchronous. Timer callbacks can be delayed
             % while MATLAB is busy; the final elapsed time is authoritative.
@@ -1871,6 +1882,27 @@ start(restartTimer);
         stopRunMonitor();
         if progressActive
             finishProgress(true,'Run Test finished');
+        end
+    end
+
+    function finishCaseRun()
+        % Publish the final tree on every exit, including cancellation and errors.
+        % Drain clicks queued by the synchronous Test Manager call before
+        % publishing a new tree revision through the same uihtml channel.
+        drawnow;
+        runningCases = false;
+        requested = pendingReport;
+        pendingReport = "";
+        setBusy(false);
+        if requested == "", return; end
+        try
+            names = testcaseList.Data.TestCase;
+            idx = find(names == requested,1);
+            if isempty(idx), return; end
+            scenarios = harnessScenarioNames(names);
+            dataViewer.report(scenarios(idx),requested);
+        catch failure
+            appendTestLog(buildFailureLines(failure,'View Report'));
         end
     end
 

@@ -52,14 +52,16 @@ assert.equal(bridge.Data,beforePick);
 find('leaf fail')[0].oncontextmenu(rightClick);
 menu.onclick({target:{dataset:{action:'view'}}});
 assert.equal(JSON.parse(bridge.Data).action,'view');
-assert.deepEqual(JSON.parse(bridge.Data).checked,[1,2]);
+assert(!('checked' in JSON.parse(bridge.Data)));
 for(const action of actions){
     find('leaf fail')[0].oncontextmenu({preventDefault(){},clientX:5,clientY:10});
     assert(!menu.hidden);assert.deepEqual(visible(),actions);
     menu.onclick({target:{dataset:{action}}});
     const message=JSON.parse(bridge.Data);
     assert.equal(message.name,'Fault');assert.equal(message.action,action);
-    assert.deepEqual(message.checked,[1,2]);assert.equal(message.revision,5);
+    if(['view','report'].includes(action))assert(!('checked' in message));
+    else assert.deepEqual(message.checked,[1,2]);
+    assert.equal(message.revision,5);
 }
 input.value='';input.oninput();
 assert(find('group')[0].hidden);
@@ -125,3 +127,46 @@ toggle(find('caseCheck')[0],true,[1,2,3,4]);
 find('caseCheck')[2].onclick({shiftKey:true});
 toggle(find('caseCheck')[2],false,[4]);
 console.log('PASS: tree, filters, checked rows, verdicts, scoped actions and busy state');
+
+// Every checkbox is selected. Exercise the actual ellipsis, including a
+// scrolled last row, during the batch and after verdict badges arrive.
+const batch=Array.from({length:500},(_,i)=>({...rows[0],name:'Case_'+i,index:i+1,checked:true,status:''}));
+function publish(revision,busy,running){
+    bridge.Data=JSON.stringify({...data,rows:batch,project:'full',revision,busy,running,canRun:!busy});
+    bridge.receive();
+}
+function ellipsis(index){
+    const more=find('more')[index];
+    assert(!more.disabled);
+    more.getBoundingClientRect=()=>({left:295,bottom:355});
+    more.onclick();main.onscroll();
+    assert(!menu.hidden);
+    assert(parseInt(menu.style.top)+menu.offsetHeight<=369);
+}
+publish(10,true,false);
+assert(find('more').every(button=>button.disabled));
+for(const running of [true,false]){
+    if(!running)batch.forEach((row,i)=>row.status=i%2?'fail':'pass');
+    publish(running?11:12,running,running);
+    main.scrollTop=7500;
+    for(const i of [0,252,499]){
+        for(const action of ['view','report']){
+            ellipsis(i);
+            assert.deepEqual(visible(),running?['view','report']:actions);
+            if(running){
+                const previous=bridge.Data;
+                menu.onclick({target:{dataset:{action:'run'}}});
+                assert.equal(bridge.Data,previous);
+                ellipsis(i);
+            }
+            menu.onclick({target:{dataset:{action}}});
+            const sent=JSON.parse(bridge.Data);
+            assert.equal(sent.action,action);
+            assert.equal(sent.name,'Case_'+i);
+            assert.equal(sent.revision,running?11:12);
+            assert(!('checked' in sent));
+        }
+    }
+    assert(find('caseCheck').every(box=>box.checked && box.disabled===running));
+}
+console.log('PASS: ellipsis on 500 selected cases during run and after verdicts');

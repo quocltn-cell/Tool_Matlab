@@ -32,9 +32,9 @@ input[type=checkbox]{width:16px;height:16px;margin:0;flex:none;accent-color:#215
 .pass{background:#e1f6e2}.fail{background:#ffe3e4}.incomplete{background:#fff3d5}
 .badge{font-size:11px;font-weight:700;color:white;padding:3px 7px;border-radius:5px}
 .pass .badge{background:#147537}.fail .badge{background:#ba2032}.incomplete .badge{background:#865907}
-.more{font-weight:bold;letter-spacing:1px;padding:3px 4px;border-radius:4px}
+.more{flex:none;min-width:28px;text-align:center;font-weight:bold;letter-spacing:1px;padding:5px 4px;border-radius:4px}
 .more:hover{background:#0001}
-#menu{position:fixed;padding:4px;background:white;border-radius:6px;box-shadow:0 3px 14px #0003;border:1px solid #b8c1cd;max-height:100vh;overflow:auto;max-width:100vw}
+#menu{position:fixed;z-index:10;padding:4px;background:white;border-radius:6px;box-shadow:0 3px 14px #0003;border:1px solid #b8c1cd;max-height:100vh;overflow:auto;max-width:100vw}
 #menu button[hidden]{display:none}
 #menu button{display:block;width:100%;padding:6px 14px;border-radius:3px}
 #menu button:last-child{border-top:1px solid #e1e6ed}
@@ -64,32 +64,37 @@ function setup(component){
    if(text!==undefined)el.textContent=text;
    parent.appendChild(el);return el;
  }
+ function inspect(action){return action==='view'||action==='report'}
  function send(action,row){
-   if(state.busy)return;
+   if(state.busy && !(state.running && inspect(action)))return;
    if(action==='view'){
      state.active=row.name;
      for(const r of state.rows)if(r.node)r.node.dataset.active=String(r===row);
    }
-   component.Data=JSON.stringify({action,name:row.name,revision:state.revision,serial:++serial,
-     checked:state.rows.filter(r=>r.checked).map(r=>r.index)});
+   const message={action,name:row.name,revision:state.revision,serial:++serial};
+   if(!inspect(action))message.checked=state.rows.filter(r=>r.checked).map(r=>r.index);
+   component.Data=JSON.stringify(message);
  }
  function close(){menu.hidden=true;target=null}
  function show(row,x,y,scope="leaf"){
-   if(state.busy)return;
-   target=row;menu.hidden=false;
+   if(state.busy && !(state.running && scope==='leaf'))return;
+   menuScroll=main.scrollTop;target=row;menu.hidden=false;
    for(const button of menu.children){
      const op=button.dataset.action;
-     button.hidden=scope==='book'?op!=='updateBook':scope==='folder'?!['runSheet','updateSheet','updateBook'].includes(op):false;
+     if(op==='report')button.textContent=state.running?'View Report after run':'View Report';
+     button.hidden=state.busy?!inspect(op):scope==='book'?op!=='updateBook':scope==='folder'?!['runSheet','updateSheet','updateBook'].includes(op):false;
      button.disabled=button.hidden||(['run','runSheet'].includes(op)&&!state.canRun);
    }
    menu.style.left=Math.max(0,Math.min(x,innerWidth-menu.offsetWidth-3))+'px';
    menu.style.top=Math.max(0,Math.min(y,innerHeight-menu.offsetHeight-3))+'px';
-   menu.querySelector('button:enabled').focus();
+   menu.querySelector('button:enabled').focus({preventScroll:true});
  }
  menu.onclick=e=>{if(target && e.target.dataset.action){send(e.target.dataset.action,target);close()}};
  document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))close()});
  document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();clearRange();anchor=null}});
- window.addEventListener('blur',close); main.onscroll=close;
+ window.addEventListener('blur',close);
+ main.onscroll=()=>{if(target && main.scrollTop!==menuScroll)close()};
+ let menuScroll=0;
  const groups=new Map(),leafBoxes=new Map();
  let anchor=null,range=[];
  function clearRange(){
@@ -190,7 +195,7 @@ function setup(component){
      name.disabled=state.busy;name.onclick=e=>pick(row,e && e.shiftKey);
      name.title=row.name+' — Shift+click another name, then tick once to change the range';
      if(row.status)element(item,'span','badge',row.status.toUpperCase());
-     const more=element(item,'button','more','⋯');more.disabled=state.busy;
+     const more=element(item,'button','more','⋯');more.disabled=state.busy && !state.running;
      more.setAttribute('aria-label','Actions for '+row.name);
      more.onclick=()=>{const r=more.getBoundingClientRect();show(row,r.left,r.bottom)};
      item.oncontextmenu=e=>{e.preventDefault();show(row,e.clientX,e.clientY)};
